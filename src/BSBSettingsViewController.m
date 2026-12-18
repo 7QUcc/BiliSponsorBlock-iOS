@@ -1,4 +1,6 @@
 #import "BSBSettingsViewController.h"
+#import "BPPDanmakuMerger.h"
+#import "BPPPurifier.h"
 #import "BSBAPIClient.h"
 #import "BSBConfig.h"
 #import "BSBPlayerBridge.h"
@@ -15,12 +17,12 @@ static NSString *BSBFormatSavedTime(double seconds) {
     NSInteger mins  = (total % 3600) / 60;
     NSInteger secs  = total % 60;
     if (hours > 0) {
-        return [NSString stringWithFormat:@"%ld 小时 %ld 分 %ld 秒", (long)hours, (long)mins, (long)secs];
+        return [NSString stringWithFormat:@"%ldh%ldm", (long)hours, (long)mins];
     }
     if (mins > 0) {
-        return [NSString stringWithFormat:@"%ld 分 %ld 秒", (long)mins, (long)secs];
+        return [NSString stringWithFormat:@"%ld分%ld秒", (long)mins, (long)secs];
     }
-    return [NSString stringWithFormat:@"%ld 秒", (long)secs];
+    return [NSString stringWithFormat:@"%ld秒", (long)secs];
 }
 
 static UIImage *BSBColorDotImage(UIColor *color, CGFloat diameter) {
@@ -31,7 +33,15 @@ static UIImage *BSBColorDotImage(UIColor *color, CGFloat diameter) {
     }];
 }
 
-#pragma mark - Current Video Segments Sub-Controller
+static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = sourceView;
+        sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(sourceView.bounds), CGRectGetMidY(sourceView.bounds), 1, 1);
+        sheet.popoverPresentationController.permittedArrowDirections = 0;
+    }
+}
+
+#pragma mark - Sub-Controller 1: Current Video Segments
 
 @interface BSBVideoSegmentsViewController : UITableViewController
 @end
@@ -150,31 +160,102 @@ static UIImage *BSBColorDotImage(UIColor *color, CGFloat diameter) {
     if (indexPath.section == 1 && (NSUInteger)indexPath.row < bridge.currentSegments.count) {
         BSBSegment *seg = bridge.currentSegments[(NSUInteger)indexPath.row];
         double jumpTarget = [seg.actionType isEqualToString:@"poi"] ? seg.startTime : seg.endTime;
-        BOOL ok = [bridge seekActivePlayerToTime:jumpTarget];
-        if (ok) {
+        if ([bridge seekActivePlayerToTime:jumpTarget]) {
             [self dismissViewControllerAnimated:YES completion:nil];
-        } else {
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"无法跳转"
-                                                                           message:@"当前未检测到活跃的视频播放器实例，请先开始播放视频。"
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:alert animated:YES completion:nil];
         }
     }
 }
 
 @end
 
-#pragma mark - Main Plugin Settings Menu Controller
+#pragma mark - Sub-Controller 2: SponsorBlock Category Policies
 
-typedef NS_ENUM(NSInteger, BSBSection) {
-    BSBSectionOverview   = 0,
-    BSBSectionCategories = 1,
-    BSBSectionPlayback   = 2,
-    BSBSectionMenuEntry  = 3,
-    BSBSectionServer     = 4,
-    BSBSectionTools      = 5,
-    BSBSectionCount
+@interface BSBCategoriesViewController : UITableViewController
+@end
+
+@implementation BSBCategoriesViewController
+
+- (instancetype)init {
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"空降分类独立策略";
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(reloadList)
+                                                 name:BSBConfigDidChangeNotification
+                                               object:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)reloadList {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.tableView reloadData];
+    });
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)[BSBConfig allCategories].count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    BSBCategoryInfo *cat = [BSBConfig allCategories][(NSUInteger)indexPath.row];
+    BSBActionPolicy policy = [[BSBConfig sharedConfig] policyForCategory:cat.key];
+
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    cell.imageView.image = BSBColorDotImage(cat.color, 12.0);
+    cell.textLabel.text = cat.displayName;
+    cell.detailTextLabel.text = [BSBConfig policyDisplayName:policy];
+    cell.detailTextLabel.textColor = (policy == BSBActionPolicyDisabled) ? [UIColor tertiaryLabelColor] : BSBPinkColor();
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    BSBCategoryInfo *cat = [BSBConfig allCategories][(NSUInteger)indexPath.row];
+    BSBConfig *cfg = [BSBConfig sharedConfig];
+    BSBActionPolicy current = [cfg policyForCategory:cat.key];
+
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:cat.displayName
+                                                                   message:cat.detailText
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray<NSNumber *> *policies = @[
+        @(BSBActionPolicyAutoSkip),
+        @(BSBActionPolicySkipOnce),
+        @(BSBActionPolicyManualSkip),
+        @(BSBActionPolicyShowOnly),
+        @(BSBActionPolicyDisabled)
+    ];
+    for (NSNumber *pNum in policies) {
+        BSBActionPolicy p = (BSBActionPolicy)pNum.integerValue;
+        NSString *title = [BSBConfig policyDisplayName:p];
+        if (p == current) title = [@"✓ " stringByAppendingString:title];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [cfg setPolicy:p forCategory:cat.key];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    BPPConfigurePopover(sheet, self.view);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+@end
+
+#pragma mark - Main BiliPurePlus Settings Controller
+
+typedef NS_ENUM(NSInteger, BPPMenuSection) {
+    BPPMenuSectionSponsorBlock = 0,
+    BPPMenuSectionPurifier     = 1,
+    BPPMenuSectionDanmaku      = 2,
+    BPPMenuSectionMenuEntry    = 3,
+    BPPMenuSectionServer       = 4,
+    BPPMenuSectionTools        = 5,
+    BPPMenuSectionCount
 };
 
 @interface BSBSettingsViewController ()
@@ -205,10 +286,7 @@ typedef NS_ENUM(NSInteger, BSBSection) {
         UIViewController *top = [self topMostViewControllerFrom:win.rootViewController];
         if (!top) return;
 
-        // Avoid stacking duplicate menus if already presented
-        if ([top isKindOfClass:[BSBSettingsViewController class]]) {
-            return;
-        }
+        if ([top isKindOfClass:[BSBSettingsViewController class]]) return;
         if ([top isKindOfClass:[UINavigationController class]] &&
             [[(UINavigationController *)top viewControllers].firstObject isKindOfClass:[BSBSettingsViewController class]]) {
             return;
@@ -228,7 +306,7 @@ typedef NS_ENUM(NSInteger, BSBSection) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"空降助手设置";
+    self.title = @"哔哩纯净增强";
     self.view.tintColor = BSBPinkColor();
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"完成"
                                                                               style:UIBarButtonItemStyleDone
@@ -251,18 +329,18 @@ typedef NS_ENUM(NSInteger, BSBSection) {
 }
 
 - (void)setupHeaderView {
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 84)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 92)];
     header.backgroundColor = [UIColor clearColor];
 
     UILabel *titleLbl = [[UILabel alloc] init];
-    titleLbl.text = @"BiliSponsorBlock · 哔哩哔哩空降助手";
+    titleLbl.text = @"BiliPurePlus · 哔哩纯净增强 v2.0";
     titleLbl.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
     titleLbl.textColor = BSBPinkColor();
     titleLbl.textAlignment = NSTextAlignmentCenter;
     titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *statsLbl = [[UILabel alloc] init];
-    statsLbl.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
+    statsLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightRegular];
     statsLbl.textColor = [UIColor secondaryLabelColor];
     statsLbl.textAlignment = NSTextAlignmentCenter;
     statsLbl.numberOfLines = 2;
@@ -288,9 +366,12 @@ typedef NS_ENUM(NSInteger, BSBSection) {
 
 - (void)updateHeaderStats {
     BSBConfig *cfg = [BSBConfig sharedConfig];
-    self.headerStatsLabel.text = [NSString stringWithFormat:@"累计自动跳过 %ld 次 · 已为您节省 %@\n零依赖纯动态库注入版 v1.0",
+    self.headerStatsLabel.text = [NSString stringWithFormat:
+                                  @"空降跳过 %ld 次 (省 %@) · 净化 %ld 条 · 合并弹幕 %ld 条\n空降助手 + 净化神器 + 弹幕合并 · 零外部依赖注入版",
                                   (long)cfg.totalSkippedCount,
-                                  BSBFormatSavedTime(cfg.totalSavedSeconds)];
+                                  BSBFormatSavedTime(cfg.totalSavedSeconds),
+                                  (long)cfg.totalPurifiedCount,
+                                  (long)cfg.totalMergedDanmakuCount];
 }
 
 - (void)refreshUI {
@@ -307,38 +388,41 @@ typedef NS_ENUM(NSInteger, BSBSection) {
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return BSBSectionCount;
+    return BPPMenuSectionCount;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    switch ((BSBSection)section) {
-        case BSBSectionOverview:   return 2;
-        case BSBSectionCategories: return (NSInteger)[BSBConfig allCategories].count;
-        case BSBSectionPlayback:   return 4;
-        case BSBSectionMenuEntry:  return 3;
-        case BSBSectionServer:     return 4;
-        case BSBSectionTools:      return 4;
-        default:                   return 0;
+    switch ((BPPMenuSection)section) {
+        case BPPMenuSectionSponsorBlock: return 7;
+        case BPPMenuSectionPurifier:     return 8;
+        case BPPMenuSectionDanmaku:      return 5;
+        case BPPMenuSectionMenuEntry:    return 3;
+        case BPPMenuSectionServer:       return 4;
+        case BPPMenuSectionTools:        return 4;
+        default:                         return 0;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    switch ((BSBSection)section) {
-        case BSBSectionOverview:   return @"总控与当前视频";
-        case BSBSectionCategories: return @"片段分类独立策略";
-        case BSBSectionPlayback:   return @"跳过与播放器外观";
-        case BSBSectionMenuEntry:  return @"插件菜单唤出方式";
-        case BSBSectionServer:     return @"服务器节点 (Re:BilibiliSponsorBlock)";
-        case BSBSectionTools:      return @"诊断与维护";
-        default:                   return nil;
+    switch ((BPPMenuSection)section) {
+        case BPPMenuSectionSponsorBlock: return @"⚡ 空降助手 (SponsorBlock)";
+        case BPPMenuSectionPurifier:     return @"🧹 净化神器 (广告 / 界面 / 链接 / 屏蔽词)";
+        case BPPMenuSectionDanmaku:      return @"💬 弹幕合并 (轻量版 Pakku)";
+        case BPPMenuSectionMenuEntry:    return @"🎛️ 插件菜单唤出方式";
+        case BPPMenuSectionServer:       return @"🌐 空降服务器节点 (Re:BSB)";
+        case BPPMenuSectionTools:        return @"🛠️ 诊断与维护";
+        default:                         return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == BSBSectionMenuEntry) {
-        return @"建议至少保留一种唤出方式，避免无法重新进入插件设置。";
+    if (section == BPPMenuSectionPurifier) {
+        return @"部分底栏与开屏净化开关调整后，重启 B 站 App 效果最完整。屏蔽词将同时作用于推荐流与弹幕。";
     }
-    if (section == BSBSectionServer) {
+    if (section == BPPMenuSectionDanmaku) {
+        return @"自动把时间窗口内相同或高度相似的刷屏弹幕（如“哈哈哈”“2333”“前方高能！！”）合并为一条并附加计数角标。";
+    }
+    if (section == BPPMenuSectionServer) {
         return @"仅发送 BV 号 SHA-256 前 4 位哈希前缀查询片段，不上传账号信息与观看历史。";
     }
     return nil;
@@ -353,97 +437,120 @@ typedef NS_ENUM(NSInteger, BSBSection) {
     return sw;
 }
 
+- (UITableViewCell *)switchCellTitle:(NSString *)title subtitle:(nullable NSString *)subtitle tag:(NSInteger)tag isOn:(BOOL)isOn {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:(subtitle ? UITableViewCellStyleSubtitle : UITableViewCellStyleDefault) reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = title;
+    if (subtitle) {
+        cell.detailTextLabel.text = subtitle;
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+    }
+    cell.accessoryView = [self makeSwitchWithTag:tag isOn:isOn];
+    return cell;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     BSBConfig *cfg = [BSBConfig sharedConfig];
     BSBPlayerBridge *bridge = [BSBPlayerBridge sharedBridge];
 
-    if (indexPath.section == BSBSectionOverview) {
-        if (indexPath.row == 0) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"启用空降助手";
-            cell.accessoryView = [self makeSwitchWithTag:100 isOn:cfg.enabled];
-            return cell;
+    // Section 0: SponsorBlock
+    if (indexPath.section == BPPMenuSectionSponsorBlock) {
+        switch (indexPath.row) {
+            case 0: return [self switchCellTitle:@"启用空降助手" subtitle:nil tag:100 isOn:cfg.enabled];
+            case 1: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+                cell.textLabel.text = @"当前视频空降片段";
+                cell.detailTextLabel.text = bridge.currentBVID
+                    ? [NSString stringWithFormat:@"%@ · %lu 个片段", bridge.currentBVID, (unsigned long)bridge.currentSegments.count]
+                    : (bridge.lastStatusMessage ?: @"未检测到正在播放的视频");
+                cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+            case 2: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"片段分类独立策略";
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu / %lu 类启用",
+                                             (unsigned long)cfg.activeCategoryKeys.count,
+                                             (unsigned long)[BSBConfig allCategories].count];
+                cell.detailTextLabel.textColor = BSBPinkColor();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+            case 3: return [self switchCellTitle:@"跳过提示条（带 5 秒撤销）" subtitle:@"自动跳过后可一键撤销回退" tag:101 isOn:cfg.showSkipToast];
+            case 4: return [self switchCellTitle:@"进度条彩色片段标记" subtitle:@"在播放器进度条上高亮标注空降区间" tag:102 isOn:cfg.showProgressBarMarkers];
+            case 5: return [self switchCellTitle:@"拖进片段中间时仍跳过" subtitle:@"关闭时仅从开头进入才自动跳过" tag:103 isOn:cfg.skipOnSeekIntoMiddle];
+            default: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"最短跳过片段时长";
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"%.1f 秒", cfg.minSegmentDuration];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
         }
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        cell.textLabel.text = @"当前视频空降片段";
-        cell.detailTextLabel.text = bridge.currentBVID
-            ? [NSString stringWithFormat:@"%@ · %lu 个片段", bridge.currentBVID, (unsigned long)bridge.currentSegments.count]
-            : (bridge.lastStatusMessage ?: @"未检测到正在播放的视频");
-        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
     }
 
-    if (indexPath.section == BSBSectionCategories) {
-        BSBCategoryInfo *cat = [BSBConfig allCategories][(NSUInteger)indexPath.row];
-        BSBActionPolicy policy = [cfg policyForCategory:cat.key];
-
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        cell.imageView.image = BSBColorDotImage(cat.color, 12.0);
-        cell.textLabel.text = cat.displayName;
-        cell.detailTextLabel.text = [BSBConfig policyDisplayName:policy];
-        cell.detailTextLabel.textColor = (policy == BSBActionPolicyDisabled) ? [UIColor tertiaryLabelColor] : BSBPinkColor();
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
+    // Section 1: Purifier
+    if (indexPath.section == BPPMenuSectionPurifier) {
+        switch (indexPath.row) {
+            case 0: return [self switchCellTitle:@"启用净化神器" subtitle:@"控制下方所有去广告与界面净化项" tag:200 isOn:cfg.purifierEnabled];
+            case 1: return [self switchCellTitle:@"去除开屏广告" subtitle:@"拦截开屏接口并自动跳过开屏页" tag:201 isOn:cfg.purifySplashAds];
+            case 2: return [self switchCellTitle:@"去除首页与详情页广告" subtitle:@"过滤推广卡片、商单流与 Banner 广告" tag:202 isOn:cfg.purifyFeedAds];
+            case 3: return [self switchCellTitle:@"纯净分享链接" subtitle:@"复制/分享时自动移除 vd_source 等追踪参数" tag:203 isOn:cfg.purifyCleanShareURL];
+            case 4: return [self switchCellTitle:@"隐藏首页竖屏/直播卡片" subtitle:@"让首页更专注于常规横屏投稿" tag:204 isOn:cfg.purifyHideVerticalCards];
+            case 5: return [self switchCellTitle:@"隐藏底部「发布 (+)」按钮" subtitle:@"减少误触底部中间加号按钮" tag:205 isOn:cfg.purifyHidePublishTab];
+            case 6: return [self switchCellTitle:@"隐藏底部「会员购」Tab" subtitle:@"精简底部导航栏标签" tag:206 isOn:cfg.purifyHideMallTab];
+            default: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"防剧透 / 标题党屏蔽词";
+                cell.detailTextLabel.text = cfg.blockedKeywords.count > 0
+                    ? [NSString stringWithFormat:@"已设 %lu 个词", (unsigned long)cfg.blockedKeywords.count]
+                    : @"未设置";
+                cell.detailTextLabel.textColor = BSBPinkColor();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+        }
     }
 
-    if (indexPath.section == BSBSectionPlayback) {
-        if (indexPath.row == 0) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"显示跳过提示条";
-            cell.detailTextLabel.text = @"自动跳过后显示 5 秒撤销按钮";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-            cell.accessoryView = [self makeSwitchWithTag:200 isOn:cfg.showSkipToast];
-            return cell;
+    // Section 2: Danmaku Merger
+    if (indexPath.section == BPPMenuSectionDanmaku) {
+        switch (indexPath.row) {
+            case 0: return [self switchCellTitle:@"启用弹幕防刷屏合并" subtitle:@"自动合并重复/高频相似弹幕并显示 ×N" tag:300 isOn:cfg.danmakuMergeEnabled];
+            case 1: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"合并时间窗口";
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"%.0f 秒内", cfg.danmakuMergeWindow];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+            case 2: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"最小合并角标阈值";
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"≥ %ld 条", (long)cfg.danmakuMinMergeCount];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+            case 3: {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.textLabel.text = @"合并角标样式";
+                cell.detailTextLabel.text = [BSBConfig badgeStyleDisplayName:cfg.danmakuBadgeStyle];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
+            default: return [self switchCellTitle:@"弹幕同步过滤防剧透词" subtitle:@"屏蔽包含上方自定义屏蔽词的弹幕" tag:301 isOn:cfg.danmakuFilterKeywords];
         }
-        if (indexPath.row == 1) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"进度条彩色片段标记";
-            cell.detailTextLabel.text = @"在播放器进度条上高亮标注空降区间";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-            cell.accessoryView = [self makeSwitchWithTag:201 isOn:cfg.showProgressBarMarkers];
-            return cell;
-        }
-        if (indexPath.row == 2) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = @"拖进片段中间时仍跳过";
-            cell.detailTextLabel.text = @"关闭时仅从片段开头进入才自动跳过";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-            cell.accessoryView = [self makeSwitchWithTag:202 isOn:cfg.skipOnSeekIntoMiddle];
-            return cell;
-        }
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        cell.textLabel.text = @"最短跳过片段时长";
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"%.1f 秒", cfg.minSegmentDuration];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
     }
 
-    if (indexPath.section == BSBSectionMenuEntry) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"自动注入 B 站设置页";
-            cell.detailTextLabel.text = @"在「我的 → 设置」顶部注入空降助手入口";
-            cell.accessoryView = [self makeSwitchWithTag:300 isOn:cfg.enableSettingsInjection];
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"双指长按唤出菜单";
-            cell.detailTextLabel.text = @"任意页面双指长按 0.6 秒打开设置菜单";
-            cell.accessoryView = [self makeSwitchWithTag:301 isOn:cfg.enableGestureTrigger];
-        } else {
-            cell.textLabel.text = @"显示边缘悬浮球";
-            cell.detailTextLabel.text = @"可拖动并自动贴边的快捷入口按钮";
-            cell.accessoryView = [self makeSwitchWithTag:302 isOn:cfg.showFloatingButton];
-        }
-        return cell;
+    // Section 3: Menu Entry
+    if (indexPath.section == BPPMenuSectionMenuEntry) {
+        if (indexPath.row == 0) return [self switchCellTitle:@"自动注入 B 站设置页" subtitle:@"在「我的 → 设置」顶部和导航栏显示入口" tag:400 isOn:cfg.enableSettingsInjection];
+        if (indexPath.row == 1) return [self switchCellTitle:@"双指长按唤出菜单" subtitle:@"任意界面双指长按 0.6 秒打开设置" tag:401 isOn:cfg.enableGestureTrigger];
+        return [self switchCellTitle:@"显示屏幕边缘悬浮球" subtitle:@"可拖动并自动贴边的快捷入口" tag:402 isOn:cfg.showFloatingButton];
     }
 
-    if (indexPath.section == BSBSectionServer) {
+    // Section 4: Server
+    if (indexPath.section == BPPMenuSectionServer) {
         if (indexPath.row == 0) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.textLabel.text = @"选择服务器节点 / 自定义地址";
@@ -470,27 +577,24 @@ typedef NS_ENUM(NSInteger, BSBSection) {
         return cell;
     }
 
-    // BSBSectionTools
+    // Section 5: Tools & Diagnostics
     if (indexPath.row == 0) {
+        NSUInteger totalHooks = bridge.hookedTargetSummary.count +
+                                [BPPPurifier sharedPurifier].hookedTargetSummary.count +
+                                [BPPDanmakuMerger sharedMerger].hookedTargetSummary.count;
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        cell.textLabel.text = @"运行状态与 Hook 诊断";
+        cell.textLabel.text = @"运行状态与全模块 Hook 诊断";
         cell.detailTextLabel.text = [NSString stringWithFormat:@"已挂载 %lu 个 Hook · 播放器: %@",
-                                     (unsigned long)bridge.hookedTargetSummary.count,
+                                     (unsigned long)totalHooks,
                                      bridge.activePlayerClassName ?: @"待激活"];
         cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
-    if (indexPath.row == 1) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.textLabel.text = @"输出调试日志 (NSLog)";
-        cell.accessoryView = [self makeSwitchWithTag:400 isOn:cfg.enableDebugLog];
-        return cell;
-    }
+    if (indexPath.row == 1) return [self switchCellTitle:@"输出调试日志 (NSLog)" subtitle:nil tag:500 isOn:cfg.enableDebugLog];
     if (indexPath.row == 2) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.textLabel.text = @"清空跳过统计数据";
+        cell.textLabel.text = @"清空所有统计数据";
         cell.textLabel.textColor = [UIColor systemOrangeColor];
         return cell;
     }
@@ -500,19 +604,33 @@ typedef NS_ENUM(NSInteger, BSBSection) {
     return cell;
 }
 
-#pragma mark - Actions & Switch Callbacks
+#pragma mark - Switch & Selection Handlers
 
 - (void)handleSwitchChanged:(UISwitch *)sw {
     BSBConfig *cfg = [BSBConfig sharedConfig];
     switch (sw.tag) {
+        // SponsorBlock
         case 100: cfg.enabled = sw.isOn; break;
-        case 200: cfg.showSkipToast = sw.isOn; break;
-        case 201: cfg.showProgressBarMarkers = sw.isOn; break;
-        case 202: cfg.skipOnSeekIntoMiddle = sw.isOn; break;
-        case 300: cfg.enableSettingsInjection = sw.isOn; break;
-        case 301: cfg.enableGestureTrigger = sw.isOn; break;
-        case 302: cfg.showFloatingButton = sw.isOn; break;
-        case 400: cfg.enableDebugLog = sw.isOn; break;
+        case 101: cfg.showSkipToast = sw.isOn; break;
+        case 102: cfg.showProgressBarMarkers = sw.isOn; break;
+        case 103: cfg.skipOnSeekIntoMiddle = sw.isOn; break;
+        // Purifier
+        case 200: cfg.purifierEnabled = sw.isOn; break;
+        case 201: cfg.purifySplashAds = sw.isOn; break;
+        case 202: cfg.purifyFeedAds = sw.isOn; break;
+        case 203: cfg.purifyCleanShareURL = sw.isOn; break;
+        case 204: cfg.purifyHideVerticalCards = sw.isOn; break;
+        case 205: cfg.purifyHidePublishTab = sw.isOn; break;
+        case 206: cfg.purifyHideMallTab = sw.isOn; break;
+        // Danmaku Merger
+        case 300: cfg.danmakuMergeEnabled = sw.isOn; break;
+        case 301: cfg.danmakuFilterKeywords = sw.isOn; break;
+        // Menu entry
+        case 400: cfg.enableSettingsInjection = sw.isOn; break;
+        case 401: cfg.enableGestureTrigger = sw.isOn; break;
+        case 402: cfg.showFloatingButton = sw.isOn; break;
+        // Debug
+        case 500: cfg.enableDebugLog = sw.isOn; break;
         default: break;
     }
 }
@@ -521,46 +639,49 @@ typedef NS_ENUM(NSInteger, BSBSection) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     BSBConfig *cfg = [BSBConfig sharedConfig];
 
-    if (indexPath.section == BSBSectionOverview && indexPath.row == 1) {
-        BSBVideoSegmentsViewController *vc = [[BSBVideoSegmentsViewController alloc] init];
-        [self.navigationController pushViewController:vc animated:YES];
-        return;
-    }
-
-    if (indexPath.section == BSBSectionCategories) {
-        BSBCategoryInfo *cat = [BSBConfig allCategories][(NSUInteger)indexPath.row];
-        [self presentPolicyPickerForCategory:cat];
-        return;
-    }
-
-    if (indexPath.section == BSBSectionPlayback && indexPath.row == 3) {
-        [self presentMinDurationPicker];
-        return;
-    }
-
-    if (indexPath.section == BSBSectionServer) {
-        if (indexPath.row == 0) {
-            [self presentServerPicker];
-        } else if (indexPath.row == 1) {
-            [self runServerConnectivityTest];
+    if (indexPath.section == BPPMenuSectionSponsorBlock) {
+        if (indexPath.row == 1) {
+            [self.navigationController pushViewController:[[BSBVideoSegmentsViewController alloc] init] animated:YES];
         } else if (indexPath.row == 2) {
-            [self syncServerList];
-        } else if (indexPath.row == 3) {
-            [[BSBAPIClient sharedClient] clearCache];
-            [self showAlertWithTitle:@"缓存已清除" message:@"下次播放视频时将重新从服务器获取最新空降片段。"];
+            [self.navigationController pushViewController:[[BSBCategoriesViewController alloc] init] animated:YES];
+        } else if (indexPath.row == 6) {
+            [self presentMinDurationPicker];
         }
         return;
     }
 
-    if (indexPath.section == BSBSectionTools) {
+    if (indexPath.section == BPPMenuSectionPurifier && indexPath.row == 7) {
+        [self presentBlockedKeywordsEditor];
+        return;
+    }
+
+    if (indexPath.section == BPPMenuSectionDanmaku) {
+        if (indexPath.row == 1) [self presentDanmakuWindowPicker];
+        else if (indexPath.row == 2) [self presentDanmakuMinCountPicker];
+        else if (indexPath.row == 3) [self presentDanmakuBadgeStylePicker];
+        return;
+    }
+
+    if (indexPath.section == BPPMenuSectionServer) {
+        if (indexPath.row == 0) [self presentServerPicker];
+        else if (indexPath.row == 1) [self runServerConnectivityTest];
+        else if (indexPath.row == 2) [self syncServerList];
+        else if (indexPath.row == 3) {
+            [[BSBAPIClient sharedClient] clearCache];
+            [self showAlertWithTitle:@"缓存已清除" message:@"下次播放视频时将重新从服务器拉取最新空降片段。"];
+        }
+        return;
+    }
+
+    if (indexPath.section == BPPMenuSectionTools) {
         if (indexPath.row == 0) {
             [self presentDiagnosticsAlert];
         } else if (indexPath.row == 2) {
             [cfg resetStatistics];
-            [self showAlertWithTitle:@"统计已重置" message:@"累计跳过次数和节省时长已清零。"];
+            [self showAlertWithTitle:@"统计已重置" message:@"空降、净化与弹幕合并计数均已清零。"];
         } else if (indexPath.row == 3) {
             UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"恢复默认设置？"
-                                                                             message:@"将把所有分类策略、服务器节点与开关恢复为出厂默认值。"
+                                                                             message:@"将把空降策略、净化选项、弹幕合并与节点恢复为默认值。"
                                                                       preferredStyle:UIAlertControllerStyleAlert];
             [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
             [confirm addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
@@ -572,35 +693,83 @@ typedef NS_ENUM(NSInteger, BSBSection) {
     }
 }
 
-#pragma mark - Picker Sheets & Helpers
+#pragma mark - Pickers & Editors
 
-- (void)presentPolicyPickerForCategory:(BSBCategoryInfo *)cat {
+- (void)presentBlockedKeywordsEditor {
     BSBConfig *cfg = [BSBConfig sharedConfig];
-    BSBActionPolicy current = [cfg policyForCategory:cat.key];
-
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:cat.displayName
-                                                                   message:cat.detailText
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray<NSNumber *> *policies = @[
-        @(BSBActionPolicyAutoSkip),
-        @(BSBActionPolicySkipOnce),
-        @(BSBActionPolicyManualSkip),
-        @(BSBActionPolicyShowOnly),
-        @(BSBActionPolicyDisabled)
-    ];
-
-    for (NSNumber *pNum in policies) {
-        BSBActionPolicy p = (BSBActionPolicy)pNum.integerValue;
-        NSString *title = [BSBConfig policyDisplayName:p];
-        if (p == current) {
-            title = [@"✓ " stringByAppendingString:title];
+    NSString *current = [cfg.blockedKeywords componentsJoinedByString:@","];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"防剧透 / 标题党屏蔽词"
+                                                                   message:@"用英文逗号分隔多个关键词（例如：剧透,决赛结果,震惊），留空则清除。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull tf) {
+        tf.placeholder = @"例如：剧透,标题党,广告";
+        tf.text = current;
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        NSString *raw = alert.textFields.firstObject.text ?: @"";
+        NSCharacterSet *seps = [NSCharacterSet characterSetWithCharactersInString:@",，\n"];
+        NSArray<NSString *> *parts = [raw componentsSeparatedByCharactersInSet:seps];
+        NSMutableArray<NSString *> *cleaned = [NSMutableArray array];
+        for (NSString *p in parts) {
+            NSString *t = [p stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (t.length > 0 && ![cleaned containsObject:t]) {
+                [cleaned addObject:t];
+            }
         }
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [cfg setPolicy:p forCategory:cat.key];
+        cfg.blockedKeywords = cleaned;
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentDanmakuWindowPicker {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"弹幕合并时间窗口"
+                                                                   message:@"在此时间间隔内出现的相同/相似弹幕将被合并"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSNumber *sec in @[@5.0, @10.0, @15.0, @20.0, @30.0]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%.0f 秒", sec.doubleValue]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
+            [BSBConfig sharedConfig].danmakuMergeWindow = sec.doubleValue;
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self configurePopoverIfNeeded:sheet];
+    BPPConfigurePopover(sheet, self.view);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentDanmakuMinCountPicker {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"最小显示角标数量"
+                                                                   message:@"达到该重复次数时才在弹幕末尾附加 ×N 角标"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSNumber *cnt in @[@2, @3, @5]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"≥ %ld 条", (long)cnt.integerValue]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
+            [BSBConfig sharedConfig].danmakuMinMergeCount = cnt.integerValue;
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    BPPConfigurePopover(sheet, self.view);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentDanmakuBadgeStylePicker {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"合并角标样式"
+                                                                   message:@"选择合并后弹幕的计数显示风格"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray<NSNumber *> *styles = @[@(BPPDanmakuBadgeStyleTimes), @(BPPDanmakuBadgeStyleBracket), @(BPPDanmakuBadgeStyleParen)];
+    for (NSNumber *sNum in styles) {
+        BPPDanmakuBadgeStyle style = (BPPDanmakuBadgeStyle)sNum.integerValue;
+        [sheet addAction:[UIAlertAction actionWithTitle:[BSBConfig badgeStyleDisplayName:style]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
+            [BSBConfig sharedConfig].danmakuBadgeStyle = style;
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    BPPConfigurePopover(sheet, self.view);
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -608,15 +777,15 @@ typedef NS_ENUM(NSInteger, BSBSection) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"最短跳过片段时长"
                                                                    message:@"短于此时长的片段不会自动跳过"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray<NSNumber *> *options = @[@0.0, @0.5, @1.0, @2.0, @3.0, @5.0];
-    for (NSNumber *val in options) {
-        NSString *title = [NSString stringWithFormat:@"%.1f 秒", val.doubleValue];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    for (NSNumber *val in @[@0.0, @0.5, @1.0, @2.0, @3.0, @5.0]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%.1f 秒", val.doubleValue]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
             [BSBConfig sharedConfig].minSegmentDuration = val.doubleValue;
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self configurePopoverIfNeeded:sheet];
+    BPPConfigurePopover(sheet, self.view);
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -627,8 +796,9 @@ typedef NS_ENUM(NSInteger, BSBSection) {
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     for (BSBServerNode *node in cfg.serverNodes) {
         NSString *prefix = [node.url isEqualToString:cfg.serverURL] ? @"✓ " : @"";
-        NSString *title = [NSString stringWithFormat:@"%@%@", prefix, node.name];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@%@", prefix, node.name]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
             cfg.serverURL = node.url;
             [[BSBAPIClient sharedClient] clearCache];
         }]];
@@ -637,13 +807,13 @@ typedef NS_ENUM(NSInteger, BSBSection) {
         [self presentCustomServerInput];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self configurePopoverIfNeeded:sheet];
+    BPPConfigurePopover(sheet, self.view);
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)presentCustomServerInput {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"自定义 BSB 服务器地址"
-                                                                   message:@"请输入兼容 SponsorBlock 协议的 HTTPS 节点地址（不含末尾斜杠）"
+                                                                   message:@"请输入兼容 SponsorBlock 协议的 HTTPS 节点地址"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
         textField.placeholder = @"https://bsb.prts.cc";
@@ -689,7 +859,7 @@ typedef NS_ENUM(NSInteger, BSBSection) {
                 if (success) {
                     [self showAlertWithTitle:@"同步成功" message:[NSString stringWithFormat:@"已更新 %ld 个社区镜像节点。", (long)nodeCount]];
                 } else {
-                    [self showAlertWithTitle:@"同步失败" message:(error.localizedDescription ?: @"请检查网络连接（可能需要代理访问 GitHub）")];
+                    [self showAlertWithTitle:@"同步失败" message:(error.localizedDescription ?: @"请检查网络连接")];
                 }
             }];
         }];
@@ -698,25 +868,30 @@ typedef NS_ENUM(NSInteger, BSBSection) {
 
 - (void)presentDiagnosticsAlert {
     BSBPlayerBridge *b = [BSBPlayerBridge sharedBridge];
-    NSString *hooks = b.hookedTargetSummary.count > 0
-        ? [b.hookedTargetSummary componentsJoinedByString:@"\n"]
-        : @"（暂无）";
+    BPPPurifier *p = [BPPPurifier sharedPurifier];
+    BPPDanmakuMerger *d = [BPPDanmakuMerger sharedMerger];
+
     NSString *info = [NSString stringWithFormat:
-                      @"当前视频: %@ (CID: %@)\n"
-                      @"播放器类: %@\n"
-                      @"当前进度: %.1fs / %.1fs\n"
-                      @"片段数量: %lu\n"
-                      @"状态: %@\n\n"
-                      @"已挂载的 Runtime Hook:\n%@",
+                      @"视频: %@ (CID: %@)\n"
+                      @"播放器: %@ (%.1fs / %.1fs)\n"
+                      @"片段数: %lu · 本次合并弹幕: %ld\n\n"
+                      @"[空降 Hooks (%lu)]\n%@\n\n"
+                      @"[净化 Hooks (%lu)]\n%@\n\n"
+                      @"[弹幕 Hooks (%lu)]\n%@",
                       b.currentBVID ?: @"无",
                       b.currentCID ?: @"无",
                       b.activePlayerClassName ?: @"未激活",
                       b.lastKnownPlaybackTime,
                       b.lastKnownDuration,
                       (unsigned long)b.currentSegments.count,
-                      b.lastStatusMessage ?: @"-",
-                      hooks];
-    [self showAlertWithTitle:@"运行诊断信息" message:info];
+                      (long)d.sessionMergedCount,
+                      (unsigned long)b.hookedTargetSummary.count,
+                      b.hookedTargetSummary.count ? [b.hookedTargetSummary componentsJoinedByString:@"\n"] : @"无",
+                      (unsigned long)p.hookedTargetSummary.count,
+                      p.hookedTargetSummary.count ? [p.hookedTargetSummary componentsJoinedByString:@"\n"] : @"无",
+                      (unsigned long)d.hookedTargetSummary.count,
+                      d.hookedTargetSummary.count ? [d.hookedTargetSummary componentsJoinedByString:@"\n"] : @"动态待匹配"];
+    [self showAlertWithTitle:@"BiliPurePlus 运行诊断" message:info];
 }
 
 - (void)showAlertWithTitle:(NSString *)title message:(NSString *)message {
@@ -725,14 +900,6 @@ typedef NS_ENUM(NSInteger, BSBSection) {
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)configurePopoverIfNeeded:(UIAlertController *)sheet {
-    if (sheet.popoverPresentationController) {
-        sheet.popoverPresentationController.sourceView = self.view;
-        sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
-        sheet.popoverPresentationController.permittedArrowDirections = 0;
-    }
 }
 
 @end

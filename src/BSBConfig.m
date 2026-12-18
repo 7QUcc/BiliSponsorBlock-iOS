@@ -20,6 +20,25 @@ static NSString *const kBSBPrefSavedSeconds     = @"com.bsb.ios.dylib.savedSecon
 static NSString *const kBSBPrefWhitelistBVIDs   = @"com.bsb.ios.dylib.whitelistBVIDs";
 static NSString *const kBSBPrefCategoryPrefix   = @"com.bsb.ios.dylib.cat.";
 
+// Purifier prefs
+static NSString *const kBPPPrefPurifierEnabled  = @"com.bsb.ios.dylib.purifier.enabled";
+static NSString *const kBPPPrefPurifySplash     = @"com.bsb.ios.dylib.purifier.splash";
+static NSString *const kBPPPrefPurifyFeedAds    = @"com.bsb.ios.dylib.purifier.feedAds";
+static NSString *const kBPPPrefHideVertical     = @"com.bsb.ios.dylib.purifier.hideVertical";
+static NSString *const kBPPPrefHidePublishTab   = @"com.bsb.ios.dylib.purifier.hidePublishTab";
+static NSString *const kBPPPrefHideMallTab      = @"com.bsb.ios.dylib.purifier.hideMallTab";
+static NSString *const kBPPPrefCleanShareURL    = @"com.bsb.ios.dylib.purifier.cleanShareURL";
+static NSString *const kBPPPrefBlockedKeywords  = @"com.bsb.ios.dylib.purifier.blockedKeywords";
+static NSString *const kBPPPrefPurifiedCount    = @"com.bsb.ios.dylib.purifier.count";
+
+// Danmaku merger prefs
+static NSString *const kBPPPrefDMEnabled        = @"com.bsb.ios.dylib.danmaku.enabled";
+static NSString *const kBPPPrefDMWindow         = @"com.bsb.ios.dylib.danmaku.window";
+static NSString *const kBPPPrefDMMinCount       = @"com.bsb.ios.dylib.danmaku.minCount";
+static NSString *const kBPPPrefDMBadgeStyle     = @"com.bsb.ios.dylib.danmaku.badgeStyle";
+static NSString *const kBPPPrefDMFilterKeywords = @"com.bsb.ios.dylib.danmaku.filterKeywords";
+static NSString *const kBPPPrefDMMergedCount    = @"com.bsb.ios.dylib.danmaku.mergedCount";
+
 @implementation BSBServerNode
 @end
 
@@ -99,6 +118,30 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     }
 }
 
++ (NSString *)badgeStyleDisplayName:(BPPDanmakuBadgeStyle)style {
+    switch (style) {
+        case BPPDanmakuBadgeStyleBracket: return @"前方高能 [×12]";
+        case BPPDanmakuBadgeStyleParen:   return @"前方高能 (12)";
+        case BPPDanmakuBadgeStyleTimes:
+        default:                          return @"前方高能 ×12";
+    }
+}
+
+- (NSString *)formatDanmaku:(NSString *)text withMergedCount:(NSInteger)count {
+    if (!text.length || count < self.danmakuMinMergeCount) {
+        return text ?: @"";
+    }
+    switch (self.danmakuBadgeStyle) {
+        case BPPDanmakuBadgeStyleBracket:
+            return [NSString stringWithFormat:@"%@ [×%ld]", text, (long)count];
+        case BPPDanmakuBadgeStyleParen:
+            return [NSString stringWithFormat:@"%@ (%ld)", text, (long)count];
+        case BPPDanmakuBadgeStyleTimes:
+        default:
+            return [NSString stringWithFormat:@"%@ ×%ld", text, (long)count];
+    }
+}
+
 + (NSArray<BSBServerNode *> *)builtInServerNodes {
     BSBServerNode *(^node)(NSString *, NSString *, NSString *, NSString *) =
     ^BSBServerNode *(NSString *name, NSString *url, NSString *region, NSString *role) {
@@ -110,7 +153,6 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
         return n;
     };
 
-    // Re:BilibiliSponsorBlock community official primary & verified mirrors
     return @[
         node(@"Re:BSB 官方主节点 (SG)",        @"https://bsb.prts.cc",                 @"SG",         @"primary"),
         node(@"Re:BSB 官方节点 (Cloudflare)",  @"https://bsb.mugendaimewtype.com",     @"Cloudflare", @"primary"),
@@ -132,19 +174,43 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 
 - (void)registerDefaultValues {
     NSMutableDictionary *reg = [NSMutableDictionary dictionary];
+    // SponsorBlock
     reg[kBSBPrefEnabled]        = @YES;
     reg[kBSBPrefShowToast]      = @YES;
     reg[kBSBPrefShowMarkers]    = @YES;
     reg[kBSBPrefSkipOnSeek]     = @NO;
+    reg[kBSBPrefMinDuration]    = @(1.0);
+    reg[kBSBPrefServerURL]      = @"https://bsb.prts.cc";
+    reg[kBSBPrefWhitelistBVIDs] = @[];
+
+    // Purifier
+    reg[kBPPPrefPurifierEnabled] = @YES;
+    reg[kBPPPrefPurifySplash]    = @YES;
+    reg[kBPPPrefPurifyFeedAds]   = @YES;
+    reg[kBPPPrefHideVertical]    = @NO;
+    reg[kBPPPrefHidePublishTab]  = @NO;
+    reg[kBPPPrefHideMallTab]     = @NO;
+    reg[kBPPPrefCleanShareURL]   = @YES;
+    reg[kBPPPrefBlockedKeywords] = @[];
+
+    // Danmaku Merger
+    reg[kBPPPrefDMEnabled]        = @YES;
+    reg[kBPPPrefDMWindow]         = @(15.0);
+    reg[kBPPPrefDMMinCount]       = @(2);
+    reg[kBPPPrefDMBadgeStyle]     = @(BPPDanmakuBadgeStyleTimes);
+    reg[kBPPPrefDMFilterKeywords] = @YES;
+
+    // Menu Entry & Debug
     reg[kBSBPrefFloatingBtn]    = @NO;
     reg[kBSBPrefGestureTrigger] = @YES;
     reg[kBSBPrefInjectSettings] = @YES;
     reg[kBSBPrefDebugLog]       = @NO;
-    reg[kBSBPrefMinDuration]    = @(1.0);
-    reg[kBSBPrefServerURL]      = @"https://bsb.prts.cc";
+
+    // Stats
     reg[kBSBPrefSkipCount]      = @(0);
     reg[kBSBPrefSavedSeconds]   = @(0.0);
-    reg[kBSBPrefWhitelistBVIDs] = @[];
+    reg[kBPPPrefPurifiedCount]  = @(0);
+    reg[kBPPPrefDMMergedCount]  = @(0);
 
     for (BSBCategoryInfo *cat in [BSBConfig allCategories]) {
         reg[[kBSBPrefCategoryPrefix stringByAppendingString:cat.key]] = @(cat.defaultPolicy);
@@ -152,7 +218,6 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 
     [self.defaults registerDefaults:reg];
 
-    // Generate a random 36-char anonymous UserID on first launch
     if (![self.defaults stringForKey:kBSBPrefUserID].length) {
         NSString *uid = [[NSUUID UUID].UUIDString lowercaseString];
         [self.defaults setObject:uid forKey:kBSBPrefUserID];
@@ -165,71 +230,19 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     });
 }
 
-#pragma mark - Properties
+#pragma mark - SponsorBlock Properties
 
-- (BOOL)enabled {
-    return [self.defaults boolForKey:kBSBPrefEnabled];
-}
-- (void)setEnabled:(BOOL)enabled {
-    [self.defaults setBool:enabled forKey:kBSBPrefEnabled];
-    [self notifyChange];
-}
+- (BOOL)enabled { return [self.defaults boolForKey:kBSBPrefEnabled]; }
+- (void)setEnabled:(BOOL)enabled { [self.defaults setBool:enabled forKey:kBSBPrefEnabled]; [self notifyChange]; }
 
-- (BOOL)showSkipToast {
-    return [self.defaults boolForKey:kBSBPrefShowToast];
-}
-- (void)setShowSkipToast:(BOOL)showSkipToast {
-    [self.defaults setBool:showSkipToast forKey:kBSBPrefShowToast];
-    [self notifyChange];
-}
+- (BOOL)showSkipToast { return [self.defaults boolForKey:kBSBPrefShowToast]; }
+- (void)setShowSkipToast:(BOOL)showSkipToast { [self.defaults setBool:showSkipToast forKey:kBSBPrefShowToast]; [self notifyChange]; }
 
-- (BOOL)showProgressBarMarkers {
-    return [self.defaults boolForKey:kBSBPrefShowMarkers];
-}
-- (void)setShowProgressBarMarkers:(BOOL)showProgressBarMarkers {
-    [self.defaults setBool:showProgressBarMarkers forKey:kBSBPrefShowMarkers];
-    [self notifyChange];
-}
+- (BOOL)showProgressBarMarkers { return [self.defaults boolForKey:kBSBPrefShowMarkers]; }
+- (void)setShowProgressBarMarkers:(BOOL)showProgressBarMarkers { [self.defaults setBool:showProgressBarMarkers forKey:kBSBPrefShowMarkers]; [self notifyChange]; }
 
-- (BOOL)skipOnSeekIntoMiddle {
-    return [self.defaults boolForKey:kBSBPrefSkipOnSeek];
-}
-- (void)setSkipOnSeekIntoMiddle:(BOOL)skipOnSeekIntoMiddle {
-    [self.defaults setBool:skipOnSeekIntoMiddle forKey:kBSBPrefSkipOnSeek];
-    [self notifyChange];
-}
-
-- (BOOL)showFloatingButton {
-    return [self.defaults boolForKey:kBSBPrefFloatingBtn];
-}
-- (void)setShowFloatingButton:(BOOL)showFloatingButton {
-    [self.defaults setBool:showFloatingButton forKey:kBSBPrefFloatingBtn];
-    [self notifyChange];
-}
-
-- (BOOL)enableGestureTrigger {
-    return [self.defaults boolForKey:kBSBPrefGestureTrigger];
-}
-- (void)setEnableGestureTrigger:(BOOL)enableGestureTrigger {
-    [self.defaults setBool:enableGestureTrigger forKey:kBSBPrefGestureTrigger];
-    [self notifyChange];
-}
-
-- (BOOL)enableSettingsInjection {
-    return [self.defaults boolForKey:kBSBPrefInjectSettings];
-}
-- (void)setEnableSettingsInjection:(BOOL)enableSettingsInjection {
-    [self.defaults setBool:enableSettingsInjection forKey:kBSBPrefInjectSettings];
-    [self notifyChange];
-}
-
-- (BOOL)enableDebugLog {
-    return [self.defaults boolForKey:kBSBPrefDebugLog];
-}
-- (void)setEnableDebugLog:(BOOL)enableDebugLog {
-    [self.defaults setBool:enableDebugLog forKey:kBSBPrefDebugLog];
-    [self notifyChange];
-}
+- (BOOL)skipOnSeekIntoMiddle { return [self.defaults boolForKey:kBSBPrefSkipOnSeek]; }
+- (void)setSkipOnSeekIntoMiddle:(BOOL)skipOnSeekIntoMiddle { [self.defaults setBool:skipOnSeekIntoMiddle forKey:kBSBPrefSkipOnSeek]; [self notifyChange]; }
 
 - (double)minSegmentDuration {
     double v = [self.defaults doubleForKey:kBSBPrefMinDuration];
@@ -243,16 +256,12 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 - (NSString *)serverURL {
     NSString *url = [self.defaults stringForKey:kBSBPrefServerURL];
     if (!url.length) return @"https://bsb.prts.cc";
-    while ([url hasSuffix:@"/"]) {
-        url = [url substringToIndex:url.length - 1];
-    }
+    while ([url hasSuffix:@"/"]) url = [url substringToIndex:url.length - 1];
     return url;
 }
 - (void)setServerURL:(NSString *)serverURL {
     NSString *trimmed = [serverURL stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    while ([trimmed hasSuffix:@"/"]) {
-        trimmed = [trimmed substringToIndex:trimmed.length - 1];
-    }
+    while ([trimmed hasSuffix:@"/"]) trimmed = [trimmed substringToIndex:trimmed.length - 1];
     if (trimmed.length > 0) {
         [self.defaults setObject:trimmed forKey:kBSBPrefServerURL];
         [self notifyChange];
@@ -271,30 +280,133 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     }
 }
 
-- (NSInteger)totalSkippedCount {
-    return [self.defaults integerForKey:kBSBPrefSkipCount];
-}
-- (void)setTotalSkippedCount:(NSInteger)totalSkippedCount {
-    [self.defaults setInteger:totalSkippedCount forKey:kBSBPrefSkipCount];
-}
-
-- (double)totalSavedSeconds {
-    return [self.defaults doubleForKey:kBSBPrefSavedSeconds];
-}
-- (void)setTotalSavedSeconds:(double)totalSavedSeconds {
-    [self.defaults setDouble:totalSavedSeconds forKey:kBSBPrefSavedSeconds];
-}
-
 - (NSArray<NSString *> *)whitelistedBVIDs {
-    NSArray *arr = [self.defaults stringArrayForKey:kBSBPrefWhitelistBVIDs];
-    return arr ?: @[];
+    return [self.defaults stringArrayForKey:kBSBPrefWhitelistBVIDs] ?: @[];
 }
 - (void)setWhitelistedBVIDs:(NSArray<NSString *> *)whitelistedBVIDs {
     [self.defaults setObject:(whitelistedBVIDs ?: @[]) forKey:kBSBPrefWhitelistBVIDs];
     [self notifyChange];
 }
 
-#pragma mark - Category Policies
+#pragma mark - Purifier Properties
+
+- (BOOL)purifierEnabled { return [self.defaults boolForKey:kBPPPrefPurifierEnabled]; }
+- (void)setPurifierEnabled:(BOOL)purifierEnabled { [self.defaults setBool:purifierEnabled forKey:kBPPPrefPurifierEnabled]; [self notifyChange]; }
+
+- (BOOL)purifySplashAds { return [self.defaults boolForKey:kBPPPrefPurifySplash]; }
+- (void)setPurifySplashAds:(BOOL)purifySplashAds { [self.defaults setBool:purifySplashAds forKey:kBPPPrefPurifySplash]; [self notifyChange]; }
+
+- (BOOL)purifyFeedAds { return [self.defaults boolForKey:kBPPPrefPurifyFeedAds]; }
+- (void)setPurifyFeedAds:(BOOL)purifyFeedAds { [self.defaults setBool:purifyFeedAds forKey:kBPPPrefPurifyFeedAds]; [self notifyChange]; }
+
+- (BOOL)purifyHideVerticalCards { return [self.defaults boolForKey:kBPPPrefHideVertical]; }
+- (void)setPurifyHideVerticalCards:(BOOL)purifyHideVerticalCards { [self.defaults setBool:purifyHideVerticalCards forKey:kBPPPrefHideVertical]; [self notifyChange]; }
+
+- (BOOL)purifyHidePublishTab { return [self.defaults boolForKey:kBPPPrefHidePublishTab]; }
+- (void)setPurifyHidePublishTab:(BOOL)purifyHidePublishTab { [self.defaults setBool:purifyHidePublishTab forKey:kBPPPrefHidePublishTab]; [self notifyChange]; }
+
+- (BOOL)purifyHideMallTab { return [self.defaults boolForKey:kBPPPrefHideMallTab]; }
+- (void)setPurifyHideMallTab:(BOOL)purifyHideMallTab { [self.defaults setBool:purifyHideMallTab forKey:kBPPPrefHideMallTab]; [self notifyChange]; }
+
+- (BOOL)purifyCleanShareURL { return [self.defaults boolForKey:kBPPPrefCleanShareURL]; }
+- (void)setPurifyCleanShareURL:(BOOL)purifyCleanShareURL { [self.defaults setBool:purifyCleanShareURL forKey:kBPPPrefCleanShareURL]; [self notifyChange]; }
+
+- (NSArray<NSString *> *)blockedKeywords {
+    return [self.defaults stringArrayForKey:kBPPPrefBlockedKeywords] ?: @[];
+}
+- (void)setBlockedKeywords:(NSArray<NSString *> *)blockedKeywords {
+    [self.defaults setObject:(blockedKeywords ?: @[]) forKey:kBPPPrefBlockedKeywords];
+    [self notifyChange];
+}
+
+#pragma mark - Danmaku Merger Properties
+
+- (BOOL)danmakuMergeEnabled { return [self.defaults boolForKey:kBPPPrefDMEnabled]; }
+- (void)setDanmakuMergeEnabled:(BOOL)danmakuMergeEnabled { [self.defaults setBool:danmakuMergeEnabled forKey:kBPPPrefDMEnabled]; [self notifyChange]; }
+
+- (double)danmakuMergeWindow {
+    double v = [self.defaults doubleForKey:kBPPPrefDMWindow];
+    return v >= 1.0 ? v : 15.0;
+}
+- (void)setDanmakuMergeWindow:(double)danmakuMergeWindow {
+    [self.defaults setDouble:MAX(2.0, MIN(60.0, danmakuMergeWindow)) forKey:kBPPPrefDMWindow];
+    [self notifyChange];
+}
+
+- (NSInteger)danmakuMinMergeCount {
+    NSInteger v = [self.defaults integerForKey:kBPPPrefDMMinCount];
+    return v >= 2 ? v : 2;
+}
+- (void)setDanmakuMinMergeCount:(NSInteger)danmakuMinMergeCount {
+    [self.defaults setInteger:MAX(2, danmakuMinMergeCount) forKey:kBPPPrefDMMinCount];
+    [self notifyChange];
+}
+
+- (BPPDanmakuBadgeStyle)danmakuBadgeStyle {
+    return (BPPDanmakuBadgeStyle)[self.defaults integerForKey:kBPPPrefDMBadgeStyle];
+}
+- (void)setDanmakuBadgeStyle:(BPPDanmakuBadgeStyle)danmakuBadgeStyle {
+    [self.defaults setInteger:danmakuBadgeStyle forKey:kBPPPrefDMBadgeStyle];
+    [self notifyChange];
+}
+
+- (BOOL)danmakuFilterKeywords { return [self.defaults boolForKey:kBPPPrefDMFilterKeywords]; }
+- (void)setDanmakuFilterKeywords:(BOOL)danmakuFilterKeywords { [self.defaults setBool:danmakuFilterKeywords forKey:kBPPPrefDMFilterKeywords]; [self notifyChange]; }
+
+#pragma mark - Menu Entry & Debug Properties
+
+- (BOOL)showFloatingButton { return [self.defaults boolForKey:kBSBPrefFloatingBtn]; }
+- (void)setShowFloatingButton:(BOOL)showFloatingButton { [self.defaults setBool:showFloatingButton forKey:kBSBPrefFloatingBtn]; [self notifyChange]; }
+
+- (BOOL)enableGestureTrigger { return [self.defaults boolForKey:kBSBPrefGestureTrigger]; }
+- (void)setEnableGestureTrigger:(BOOL)enableGestureTrigger { [self.defaults setBool:enableGestureTrigger forKey:kBSBPrefGestureTrigger]; [self notifyChange]; }
+
+- (BOOL)enableSettingsInjection { return [self.defaults boolForKey:kBSBPrefInjectSettings]; }
+- (void)setEnableSettingsInjection:(BOOL)enableSettingsInjection { [self.defaults setBool:enableSettingsInjection forKey:kBSBPrefInjectSettings]; [self notifyChange]; }
+
+- (BOOL)enableDebugLog { return [self.defaults boolForKey:kBSBPrefDebugLog]; }
+- (void)setEnableDebugLog:(BOOL)enableDebugLog { [self.defaults setBool:enableDebugLog forKey:kBSBPrefDebugLog]; [self notifyChange]; }
+
+#pragma mark - Statistics
+
+- (NSInteger)totalSkippedCount { return [self.defaults integerForKey:kBSBPrefSkipCount]; }
+- (void)setTotalSkippedCount:(NSInteger)totalSkippedCount { [self.defaults setInteger:totalSkippedCount forKey:kBSBPrefSkipCount]; }
+
+- (double)totalSavedSeconds { return [self.defaults doubleForKey:kBSBPrefSavedSeconds]; }
+- (void)setTotalSavedSeconds:(double)totalSavedSeconds { [self.defaults setDouble:totalSavedSeconds forKey:kBSBPrefSavedSeconds]; }
+
+- (NSInteger)totalPurifiedCount { return [self.defaults integerForKey:kBPPPrefPurifiedCount]; }
+- (void)setTotalPurifiedCount:(NSInteger)totalPurifiedCount { [self.defaults setInteger:totalPurifiedCount forKey:kBPPPrefPurifiedCount]; }
+
+- (NSInteger)totalMergedDanmakuCount { return [self.defaults integerForKey:kBPPPrefDMMergedCount]; }
+- (void)setTotalMergedDanmakuCount:(NSInteger)totalMergedDanmakuCount { [self.defaults setInteger:totalMergedDanmakuCount forKey:kBPPPrefDMMergedCount]; }
+
+- (void)recordSkipWithSavedSeconds:(double)seconds {
+    if (seconds <= 0.0 || isnan(seconds) || isinf(seconds)) return;
+    self.totalSkippedCount = self.totalSkippedCount + 1;
+    self.totalSavedSeconds = self.totalSavedSeconds + seconds;
+    [self notifyChange];
+}
+
+- (void)recordPurifiedCount:(NSInteger)delta {
+    if (delta <= 0) return;
+    self.totalPurifiedCount = self.totalPurifiedCount + delta;
+}
+
+- (void)recordMergedDanmakuCount:(NSInteger)delta {
+    if (delta <= 0) return;
+    self.totalMergedDanmakuCount = self.totalMergedDanmakuCount + delta;
+}
+
+- (void)resetStatistics {
+    self.totalSkippedCount = 0;
+    self.totalSavedSeconds = 0.0;
+    self.totalPurifiedCount = 0;
+    self.totalMergedDanmakuCount = 0;
+    [self notifyChange];
+}
+
+#pragma mark - Category Policies & Reset
 
 - (BSBActionPolicy)policyForCategory:(NSString *)categoryKey {
     if (!categoryKey.length) return BSBActionPolicyDisabled;
@@ -324,21 +436,6 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     return active;
 }
 
-#pragma mark - Stats & Reset
-
-- (void)recordSkipWithSavedSeconds:(double)seconds {
-    if (seconds <= 0.0 || isnan(seconds) || isinf(seconds)) return;
-    self.totalSkippedCount = self.totalSkippedCount + 1;
-    self.totalSavedSeconds = self.totalSavedSeconds + seconds;
-    [self notifyChange];
-}
-
-- (void)resetStatistics {
-    self.totalSkippedCount = 0;
-    self.totalSavedSeconds = 0.0;
-    [self notifyChange];
-}
-
 - (void)resetToDefaults {
     NSDictionary *dict = [self.defaults dictionaryRepresentation];
     for (NSString *key in dict.allKeys) {
@@ -364,9 +461,7 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
         if (![item isKindOfClass:[NSDictionary class]]) continue;
         NSString *url = item[@"url"];
         if (![url isKindOfClass:[NSString class]] || ![url hasPrefix:@"https://"]) continue;
-        while ([url hasSuffix:@"/"]) {
-            url = [url substringToIndex:url.length - 1];
-        }
+        while ([url hasSuffix:@"/"]) url = [url substringToIndex:url.length - 1];
         NSString *region = [item[@"region"] isKindOfClass:[NSString class]] ? item[@"region"] : @"Unknown";
         NSString *role   = [item[@"role"] isKindOfClass:[NSString class]] ? item[@"role"] : @"mirror";
         NSString *owner  = [item[@"owner"] isKindOfClass:[NSString class]] ? item[@"owner"] : @"Community";

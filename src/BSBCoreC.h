@@ -9,34 +9,24 @@
 extern "C" {
 #endif
 
-/**
- * Official Bilibili 2024+ AV (aid) -> BV (bvid) conversion.
- * Writes a null-terminated 12-char BV1XXXXXXXXX string into out_bvid (size >= 13).
- * Returns true on success, false if aid == 0 or aid >= (1ULL << 51).
- */
+/* =========================================================================
+ * 1. Bilibili AV (aid) <-> BV (bvid) Official 2024+ Algorithm
+ * ========================================================================= */
+
 bool bsb_aid_to_bvid(uint64_t aid, char out_bvid[13]);
-
-/**
- * Official Bilibili 2024+ BV (bvid) -> AV (aid) conversion.
- * Returns aid (> 0) on success, or 0 if bvid is invalid.
- */
 uint64_t bsb_bvid_to_aid(const char *bvid);
-
-/**
- * Validates whether a string is a properly formatted 12-char BV1XXXXXXXXX ID.
- */
 bool bsb_is_valid_bvid(const char *bvid);
 
-/**
- * Pure C representation of a SponsorBlock skip window for deterministic overlap
- * merging and skip-target computation.
- */
+/* =========================================================================
+ * 2. SponsorBlock Skip Decision Engine
+ * ========================================================================= */
+
 typedef struct {
     double start_time;
     double end_time;
     int action_policy; /* 0=disabled, 1=show_only, 2=manual_skip, 3=skip_once, 4=auto_skip */
-    bool is_poi;       /* true if actionType == "poi" (point of interest highlight) */
-    bool is_mute;      /* true if actionType == "mute" */
+    bool is_poi;
+    bool is_mute;
     bool already_skipped;
     bool user_undid;
 } BSBSegmentWindow;
@@ -48,16 +38,6 @@ typedef struct {
     int matched_index;
 } BSBSkipDecision;
 
-/**
- * Evaluates current playback position against a list of segment windows.
- * Handles:
- *  - Minimum segment duration filter
- *  - Auto-skip & skip-once policies
- *  - Merging overlapping/adjacent auto-skip segments into a single seek
- *  - Clamping near video end (to preserve Bilibili auto-next / ended events)
- *  - Avoiding re-skipping segments that were undone or already skipped (when skip_once)
- *  - Optional "skip when seeking into middle of segment" behavior
- */
 BSBSkipDecision bsb_evaluate_skip(
     const BSBSegmentWindow *windows,
     size_t count,
@@ -67,6 +47,55 @@ BSBSkipDecision bsb_evaluate_skip(
     double min_duration,
     bool skip_on_seek_into_middle
 );
+
+/* =========================================================================
+ * 3. Danmaku Normalization & Pakku-style Time-Window Merging Engine
+ * ========================================================================= */
+
+/**
+ * Normalizes a UTF-8 danmaku string for duplicate/spam detection:
+ *  - Trims whitespace and trailing/leading decorative punctuation (! ? ~ 。 ！ ？ ～ , ， …)
+ *  - Lowercases ASCII characters
+ *  - Collapses consecutive repeated UTF-8 codepoints of length >= 3 down to 2
+ *    (e.g. "哈哈哈哈哈!!!" -> "哈哈", "2333333" -> "233", "前方高能！！" -> "前方高能")
+ * Returns length written (excluding NUL terminator).
+ */
+size_t bpp_normalize_danmaku_utf8(const char *input, char *out_buf, size_t out_cap);
+
+typedef struct {
+    double time_sec;
+    const char *text;
+} BPPDanmakuInput;
+
+typedef struct {
+    bool keep;          /* false if merged into an earlier representative */
+    int merged_count;   /* >= 1 for kept items; 0 for suppressed duplicates */
+    int group_leader;   /* index of the leader item in the batch */
+} BPPDanmakuMergeResult;
+
+/**
+ * Performs Pakku-style sliding time-window merging on a batch of danmaku items.
+ * Assumes `out_results` has at least `count` entries.
+ * Returns the total number of duplicate danmaku suppressed.
+ */
+size_t bpp_merge_danmaku_batch(
+    const BPPDanmakuInput *items,
+    size_t count,
+    double window_sec,
+    BPPDanmakuMergeResult *out_results
+);
+
+/* =========================================================================
+ * 4. Bilibili Share URL Tracking Parameter Cleaner
+ * ========================================================================= */
+
+/**
+ * Strips Bilibili tracking query parameters (vd_source, spm_id_from, share_*,
+ * bbid, ts, unique_k, buvid, mid, etc.) and normalizes m.bilibili.com/video/
+ * to www.bilibili.com/video/.
+ * Returns true if the URL was modified, false otherwise.
+ */
+bool bpp_clean_bilibili_url(const char *url, char *out_buf, size_t out_cap);
 
 #ifdef __cplusplus
 }

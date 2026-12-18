@@ -1,4 +1,5 @@
 #import "BSBPlayerBridge.h"
+#import "BPPDanmakuMerger.h"
 #import "BSBAPIClient.h"
 #import "BSBBvidConverter.h"
 #import "BSBConfig.h"
@@ -336,10 +337,12 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
         self.currentSegments = @[];
         self.previousPlaybackTime = -1.0;
         self.poiPromptShownForCurrentVideo = NO;
+        [[BPPDanmakuMerger sharedMerger] resetStreamWindow];
     } else if (cidChanged) {
         self.currentCID = cid;
         self.previousPlaybackTime = -1.0;
         self.poiPromptShownForCurrentVideo = NO;
+        [[BPPDanmakuMerger sharedMerger] resetStreamWindow];
     }
 
     BSBDebugLog(@"Detected video (%@): bvid=%@ cid=%@", source, self.currentBVID, self.currentCID ?: @"<any>");

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/dist"
-OUT_DYLIB="${OUT_DIR}/BiliSponsorBlock.dylib"
+OUT_DYLIB="${OUT_DIR}/BiliPurePlus.dylib"
 MIN_IOS="${MIN_IOS:-15.0}"
 
 mkdir -p "${OUT_DIR}"
@@ -18,7 +18,7 @@ SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
 CLANG="$(xcrun --sdk iphoneos --find clang)"
 
 echo "==> Using iOS SDK: ${SDK_PATH}"
-echo "==> Compiling BiliSponsorBlock.dylib (arm64, iOS ${MIN_IOS}+, zero external deps)..."
+echo "==> Compiling BiliPurePlus.dylib (arm64, iOS ${MIN_IOS}+, zero external deps)..."
 
 "${CLANG}" \
     -arch arm64 \
@@ -29,7 +29,7 @@ echo "==> Compiling BiliSponsorBlock.dylib (arm64, iOS ${MIN_IOS}+, zero externa
     -O2 \
     -Wall -Wextra -Wno-unused-parameter \
     -dynamiclib \
-    -install_name "@rpath/BiliSponsorBlock.dylib" \
+    -install_name "@rpath/BiliPurePlus.dylib" \
     -framework Foundation \
     -framework UIKit \
     -framework AVFoundation \
@@ -42,6 +42,8 @@ echo "==> Compiling BiliSponsorBlock.dylib (arm64, iOS ${MIN_IOS}+, zero externa
     "${ROOT_DIR}/src/BSBSegment.m" \
     "${ROOT_DIR}/src/BSBAPIClient.m" \
     "${ROOT_DIR}/src/BSBToastHUD.m" \
+    "${ROOT_DIR}/src/BPPPurifier.m" \
+    "${ROOT_DIR}/src/BPPDanmakuMerger.m" \
     "${ROOT_DIR}/src/BSBPlayerBridge.m" \
     "${ROOT_DIR}/src/BSBSettingsViewController.m" \
     "${ROOT_DIR}/src/BSBMenuEntry.m" \

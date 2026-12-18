@@ -155,13 +155,13 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
         [card addTarget:self action:@selector(openMenuAction) forControlEvents:UIControlEventTouchUpInside];
 
         UILabel *leftLbl = [[UILabel alloc] init];
-        leftLbl.text = @"⚡ 空降助手 (BiliSponsorBlock)";
+        leftLbl.text = @"⚡ 哔哩纯净增强 (BiliPurePlus)";
         leftLbl.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
         leftLbl.textColor = [UIColor labelColor];
         leftLbl.translatesAutoresizingMaskIntoConstraints = NO;
 
         UILabel *rightLbl = [[UILabel alloc] init];
-        rightLbl.text = [BSBConfig sharedConfig].enabled ? @"已开启 ›" : @"已暂停 ›";
+        rightLbl.text = @"设置 ›";
         rightLbl.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
         rightLbl.textColor = [UIColor colorWithRed:0.984 green:0.447 blue:0.600 alpha:1.0];
         rightLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -181,7 +181,7 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
 
     // Strategy B: Also add a clean top-right bar button if rightBarButtonItem is free
     if (!vc.navigationItem.rightBarButtonItem) {
-        UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"空降助手"
+        UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:@"纯净增强"
                                                                  style:UIBarButtonItemStylePlain
                                                                 target:self
                                                                 action:@selector(openMenuAction)];
@@ -251,7 +251,7 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
     btn.layer.shadowOpacity = 0.30;
     btn.layer.shadowRadius = 6.0;
     btn.layer.shadowOffset = CGSizeMake(0, 3);
-    [btn setTitle:@"空降" forState:UIControlStateNormal];
+    [btn setTitle:@"纯净" forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     btn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
 

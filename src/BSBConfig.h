@@ -11,6 +11,12 @@ typedef NS_ENUM(NSInteger, BSBActionPolicy) {
     BSBActionPolicyAutoSkip   = 4  // 总是自动跳过
 };
 
+typedef NS_ENUM(NSInteger, BPPDanmakuBadgeStyle) {
+    BPPDanmakuBadgeStyleTimes   = 0, // 哈哈哈 ×12
+    BPPDanmakuBadgeStyleBracket = 1, // 哈哈哈 [×12]
+    BPPDanmakuBadgeStyleParen   = 2  // 哈哈哈 (12)
+};
+
 FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 
 @interface BSBServerNode : NSObject
@@ -32,41 +38,60 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 
 + (instancetype)sharedConfig;
 
-// Master switches
+// 1. SponsorBlock (空降助手)
 @property (nonatomic, assign) BOOL enabled;
 @property (nonatomic, assign) BOOL showSkipToast;
 @property (nonatomic, assign) BOOL showProgressBarMarkers;
 @property (nonatomic, assign) BOOL skipOnSeekIntoMiddle;
+@property (nonatomic, assign) double minSegmentDuration;
+@property (nonatomic, copy) NSString *serverURL;
+@property (nonatomic, copy) NSArray<BSBServerNode *> *serverNodes;
+@property (nonatomic, copy) NSString *userID;
+@property (nonatomic, copy) NSArray<NSString *> *whitelistedBVIDs;
+
+// 2. Purifier (净化神器)
+@property (nonatomic, assign) BOOL purifierEnabled;
+@property (nonatomic, assign) BOOL purifySplashAds;
+@property (nonatomic, assign) BOOL purifyFeedAds;
+@property (nonatomic, assign) BOOL purifyHideVerticalCards;
+@property (nonatomic, assign) BOOL purifyHidePublishTab;
+@property (nonatomic, assign) BOOL purifyHideMallTab;
+@property (nonatomic, assign) BOOL purifyCleanShareURL;
+@property (nonatomic, copy) NSArray<NSString *> *blockedKeywords;
+
+// 3. Danmaku Merger (弹幕防刷屏合并 · Pakku)
+@property (nonatomic, assign) BOOL danmakuMergeEnabled;
+@property (nonatomic, assign) double danmakuMergeWindow;       // seconds (default 15.0)
+@property (nonatomic, assign) NSInteger danmakuMinMergeCount;  // min count to display badge (default 2)
+@property (nonatomic, assign) BPPDanmakuBadgeStyle danmakuBadgeStyle;
+@property (nonatomic, assign) BOOL danmakuFilterKeywords;
+
+// 4. Menu Entry & Debug
 @property (nonatomic, assign) BOOL showFloatingButton;
 @property (nonatomic, assign) BOOL enableGestureTrigger;
 @property (nonatomic, assign) BOOL enableSettingsInjection;
 @property (nonatomic, assign) BOOL enableDebugLog;
-@property (nonatomic, assign) double minSegmentDuration;
 
-// Server configuration
-@property (nonatomic, copy) NSString *serverURL;
-@property (nonatomic, copy) NSArray<BSBServerNode *> *serverNodes;
-
-// Anonymous user ID (for future vote/submit compatibility, kept local by default)
-@property (nonatomic, copy) NSString *userID;
-
-// Statistics
+// 5. Statistics
 @property (nonatomic, assign) NSInteger totalSkippedCount;
 @property (nonatomic, assign) double totalSavedSeconds;
+@property (nonatomic, assign) NSInteger totalPurifiedCount;
+@property (nonatomic, assign) NSInteger totalMergedDanmakuCount;
 
-// Whitelisted UP/BV IDs (comma/newline separated or array)
-@property (nonatomic, copy) NSArray<NSString *> *whitelistedBVIDs;
-
-// Category definitions & policies
+// Category & Style helpers
 + (NSArray<BSBCategoryInfo *> *)allCategories;
 + (nullable BSBCategoryInfo *)categoryInfoForKey:(NSString *)key;
 + (NSString *)policyDisplayName:(BSBActionPolicy)policy;
++ (NSString *)badgeStyleDisplayName:(BPPDanmakuBadgeStyle)style;
+- (NSString *)formatDanmaku:(NSString *)text withMergedCount:(NSInteger)count;
 
 - (BSBActionPolicy)policyForCategory:(NSString *)categoryKey;
 - (void)setPolicy:(BSBActionPolicy)policy forCategory:(NSString *)categoryKey;
 - (NSArray<NSString *> *)activeCategoryKeys;
 
 - (void)recordSkipWithSavedSeconds:(double)seconds;
+- (void)recordPurifiedCount:(NSInteger)delta;
+- (void)recordMergedDanmakuCount:(NSInteger)delta;
 - (void)resetStatistics;
 - (void)resetToDefaults;
 - (void)updateServerNodesFromJSON:(NSData *)jsonData;
