@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 
 #import "BPPDanmakuMerger.h"
+#import "BPPLiquidGlass.h"
 #import "BPPPurifier.h"
 #import "BSBConfig.h"
 #import "BSBMenuEntry.h"
@@ -9,17 +10,19 @@
 
 /**
  * BiliPurePlus.dylib constructor entry point.
- * 3-in-1 zero-dependency iOS tweak for Bilibili:
+ * 4-in-1 zero-dependency iOS tweak for Bilibili:
  *   1. SponsorBlock (空降助手)
- *   2. Purifier (净化神器：去广告 / 净底栏 / 去追踪分享 / 防剧透屏蔽词)
- *   3. Danmaku Merger (弹幕防刷屏合并 · 轻量版 Pakku)
+ *   2. Purifier (界面与广告净化)
+ *   3. Danmaku Merger (弹幕合并)
+ *   4. Liquid Glass (iOS 26+ 液态玻璃外观)
  */
 __attribute__((constructor))
 static void BPPPluginInitialize(void) {
     @autoreleasepool {
         [BSBConfig sharedConfig];
 
-        // Install zero-dependency runtime hooks immediately
+        // Install Liquid Glass earliest so Info.plist & dd_core_data patches apply before UI setup
+        [[BPPLiquidGlass sharedGlass] installHooks];
         [[BPPPurifier sharedPurifier] installHooks];
         [[BSBPlayerBridge sharedBridge] installHooks];
 

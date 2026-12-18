@@ -40,6 +40,11 @@ static NSString *const kBPPPrefDMBadgeStyle     = @"com.bsb.ios.dylib.danmaku.ba
 static NSString *const kBPPPrefDMFilterKeywords = @"com.bsb.ios.dylib.danmaku.filterKeywords";
 static NSString *const kBPPPrefDMMergedCount    = @"com.bsb.ios.dylib.danmaku.mergedCount";
 
+// Liquid Glass prefs
+static NSString *const kBPPPrefGlassEnabled     = @"com.bsb.ios.dylib.glass.enabled";
+static NSString *const kBPPPrefGlassNativeExp   = @"com.bsb.ios.dylib.glass.nativeExp";
+static NSString *const kBPPPrefGlassStyle       = @"com.bsb.ios.dylib.glass.style";
+
 @implementation BSBServerNode
 @end
 
@@ -202,6 +207,11 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     reg[kBPPPrefDMBadgeStyle]     = @(BPPDanmakuBadgeStyleTimes);
     reg[kBPPPrefDMFilterKeywords] = @YES;
 
+    // Liquid Glass
+    reg[kBPPPrefGlassEnabled]     = @NO;
+    reg[kBPPPrefGlassNativeExp]   = @YES;
+    reg[kBPPPrefGlassStyle]       = @(0);
+
     // Menu Entry & Debug
     reg[kBSBPrefFloatingBtn]    = @NO;
     reg[kBSBPrefGestureTrigger] = @YES;
@@ -357,6 +367,17 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 
 - (BOOL)danmakuFilterKeywords { return [self.defaults boolForKey:kBPPPrefDMFilterKeywords]; }
 - (void)setDanmakuFilterKeywords:(BOOL)danmakuFilterKeywords { [self.defaults setBool:danmakuFilterKeywords forKey:kBPPPrefDMFilterKeywords]; [self notifyChange]; }
+
+#pragma mark - Liquid Glass Properties
+
+- (BOOL)liquidGlassEnabled { return [self.defaults boolForKey:kBPPPrefGlassEnabled]; }
+- (void)setLiquidGlassEnabled:(BOOL)liquidGlassEnabled { [self.defaults setBool:liquidGlassEnabled forKey:kBPPPrefGlassEnabled]; [self notifyChange]; }
+
+- (BOOL)liquidGlassNativeExperiment { return [self.defaults boolForKey:kBPPPrefGlassNativeExp]; }
+- (void)setLiquidGlassNativeExperiment:(BOOL)liquidGlassNativeExperiment { [self.defaults setBool:liquidGlassNativeExperiment forKey:kBPPPrefGlassNativeExp]; [self notifyChange]; }
+
+- (NSInteger)liquidGlassStyle { return [self.defaults integerForKey:kBPPPrefGlassStyle]; }
+- (void)setLiquidGlassStyle:(NSInteger)liquidGlassStyle { [self.defaults setInteger:liquidGlassStyle forKey:kBPPPrefGlassStyle]; [self notifyChange]; }
 
 #pragma mark - Menu Entry & Debug Properties
 
