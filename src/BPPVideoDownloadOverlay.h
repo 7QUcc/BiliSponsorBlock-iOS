@@ -1,28 +1,24 @@
+#import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
+/**
+ * Embeds a native-styled "下载" button directly inside Bilibili's video detail
+ * action row (alongside 点赞 / 不喜欢 / 投币 / 收藏 / 分享), with automatic fallback
+ * to a compact frosted pill on pages without a horizontal action row.
+ */
 @interface BPPVideoDownloadOverlay : NSObject
 
 + (instancetype)sharedOverlay;
 
-/**
- * Subscribes to config and player state notifications so the in-page download
- * button tracks the active video automatically.
- */
 - (void)installObservers;
-
-/**
- * Attempts to attach a clean, draggable "下载" button directly onto a video
- * detail view controller's view.
- */
 - (void)attachToVideoViewControllerIfEligible:(UIViewController *)vc;
-
-/**
- * Attempts to locate the owning page view controller from an active player
- * object (e.g. IJKFFMoviePlayerController) and attach the in-page download button.
- */
 - (void)attachUsingActivePlayer:(nullable id)player;
+- (void)layoutInlineButtonInActionRow:(UIView *)row;
+
+// Diagnostic status for Settings -> Diagnostics
+@property (nonatomic, copy, readonly) NSString *lastAttachStatus;
 
 @end
 

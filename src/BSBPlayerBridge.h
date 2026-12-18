@@ -25,9 +25,21 @@ FOUNDATION_EXPORT NSString *const BSBPlayerStateDidUpdateNotification;
  */
 - (void)reloadCurrentVideoSegments;
 
+/**
+ * Updates detected video identity from external hooks (e.g. JSON responses, VC inspection).
+ */
+- (void)updateDetectedBVID:(NSString *)bvid cid:(nullable NSString *)cid source:(NSString *)source;
+
+/**
+ * Safely scans a video view controller (and its child VCs / model properties / active player)
+ * to discover the current video's BVID and CID even when Bilibili fetches metadata via gRPC.
+ */
+- (nullable NSString *)discoverVideoIdentityFromObject:(nullable id)rootObject;
+
 // Read-only runtime diagnostics for the plugin menu
 @property (nonatomic, copy, readonly, nullable) NSString *currentBVID;
 @property (nonatomic, copy, readonly, nullable) NSString *currentCID;
+@property (nonatomic, copy, readonly, nullable) NSString *lastDetectionSource;
 @property (nonatomic, copy, readonly, nullable) NSString *activePlayerClassName;
 @property (nonatomic, copy, readonly) NSArray<BSBSegment *> *currentSegments;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *hookedTargetSummary;

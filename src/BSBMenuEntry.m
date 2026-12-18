@@ -152,9 +152,7 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
     if ([BSBConfig sharedConfig].enableSettingsInjection) {
         [[BSBMenuEntry sharedEntry] tryInjectSettingsEntryIntoViewController:vc];
     }
-    if ([BSBConfig sharedConfig].showVideoDownloadButton) {
-        [[BPPVideoDownloadOverlay sharedOverlay] attachToVideoViewControllerIfEligible:vc];
-    }
+    [[BPPVideoDownloadOverlay sharedOverlay] attachToVideoViewControllerIfEligible:vc];
 }
 
 #pragma mark - BSBMenuEntry Implementation

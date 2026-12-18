@@ -1,6 +1,7 @@
 #import "BSBSettingsViewController.h"
 #import "BPPDanmakuMerger.h"
 #import "BPPPurifier.h"
+#import "BPPVideoDownloadOverlay.h"
 #import "BPPVideoDownloader.h"
 #import "BSBAPIClient.h"
 #import "BSBBvidConverter.h"
@@ -917,7 +918,7 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"开启后，进入视频播放页会在右侧自动出现磨砂质感「下载」按钮，点击即可后台下载并保存到相册或「文件」。";
+        return @"开启后，视频页会在「点赞 / 不喜欢 / 投币 / 收藏 / 分享」同排原生内嵌「下载」按钮，点击即可后台下载并保存到相册或「文件」。";
     }
     return nil;
 }
@@ -927,8 +928,8 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
     BSBPlayerBridge *bridge = [BSBPlayerBridge sharedBridge];
 
     if (indexPath.section == 0) {
-        return [self switchCellTitle:@"视频页显示下载按钮"
-                            subtitle:@"在视频播放页右侧显示可拖动「下载」胶囊"
+        return [self switchCellTitle:@"视频页操作栏内嵌下载按钮"
+                            subtitle:@"与点赞/投币/收藏/分享同排原生显示「下载」"
                                  tag:600
                                 isOn:cfg.showVideoDownloadButton];
     }
@@ -1203,8 +1204,9 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
         BPPDanmakuMerger *d = [BPPDanmakuMerger sharedMerger];
 
         NSString *info = [NSString stringWithFormat:
-                          @"视频：%@ (CID：%@)\n"
+                          @"视频：%@ (CID：%@ · 来源：%@)\n"
                           @"播放器：%@ (%.1fs / %.1fs)\n"
+                          @"下载按钮：%@\n"
                           @"片段数：%lu · 本次合并弹幕：%ld\n"
                           @"「我的」页精简：%@ (%ld/5)\n\n"
                           @"[空降 Hooks (%lu)]\n%@\n\n"
@@ -1212,9 +1214,11 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
                           @"[弹幕 Hooks (%lu)]\n%@",
                           b.currentBVID ?: @"无",
                           b.currentCID ?: @"无",
+                          b.lastDetectionSource ?: @"待检测",
                           b.activePlayerClassName ?: @"未激活",
                           b.lastKnownPlaybackTime,
                           b.lastKnownDuration,
+                          [BPPVideoDownloadOverlay sharedOverlay].lastAttachStatus ?: @"待挂载",
                           (unsigned long)b.currentSegments.count,
                           (long)d.sessionMergedCount,
                           cfg.minePurifyEnabled ? @"已开启" : @"已关闭",
@@ -1354,7 +1358,7 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 124.0)];
     header.backgroundColor = [UIColor clearColor];
 
-    // Brand row: BiliPurePlus + v2.3.0 pill
+    // Brand row: BiliPurePlus + v2.4.0 pill
     UIStackView *brandRow = [[UIStackView alloc] init];
     brandRow.axis = UILayoutConstraintAxisHorizontal;
     brandRow.alignment = UIStackViewAlignmentCenter;
@@ -1367,7 +1371,7 @@ static void BPPConfigurePopover(UIAlertController *sheet, UIView *sourceView) {
     titleLbl.textColor = [UIColor labelColor];
 
     UILabel *verBadge = [[UILabel alloc] init];
-    verBadge.text = @"  v2.3.0  ";
+    verBadge.text = @"  v2.4.0  ";
     verBadge.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightSemibold];
     verBadge.textColor = BSBPinkColor();
     verBadge.backgroundColor = [BSBPinkColor() colorWithAlphaComponent:0.14];

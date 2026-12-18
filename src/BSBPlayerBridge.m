@@ -71,6 +71,7 @@ static void BSBDebugLog(NSString *fmt, ...) {
 
 @property (nonatomic, copy, readwrite, nullable) NSString *currentBVID;
 @property (nonatomic, copy, readwrite, nullable) NSString *currentCID;
+@property (nonatomic, copy, readwrite, nullable) NSString *lastDetectionSource;
 @property (nonatomic, copy, readwrite, nullable) NSString *activePlayerClassName;
 @property (nonatomic, copy, readwrite) NSArray<BSBSegment *> *currentSegments;
 @property (nonatomic, strong) NSMutableArray<NSString *> *hookedTargetsMutable;
@@ -84,6 +85,7 @@ static void BSBDebugLog(NSString *fmt, ...) {
 @property (nonatomic, assign) BOOL poiPromptShownForCurrentVideo;
 
 - (void)onPlayerAttached:(id)player;
+- (void)onNetworkRequestSeen:(nullable NSURLRequest *)request;
 - (void)onNetworkURLSeen:(nullable NSURL *)url;
 @end
 
@@ -91,10 +93,12 @@ static void BSBDebugLog(NSString *fmt, ...) {
 
 static IMP gOrig_NSURLSession_dataTaskWithRequest = NULL;
 static IMP gOrig_NSURLSession_dataTaskWithRequestCompletion = NULL;
+static IMP gOrig_NSURLSession_uploadTaskWithRequestFromData = NULL;
+static IMP gOrig_NSURLSession_dataTaskWithURL = NULL;
 
 static NSURLSessionDataTask *BSB_NSURLSession_dataTaskWithRequest(id self, SEL _cmd, NSURLRequest *request) {
     if (request.URL && ![BSBAPIClient isInternalRequest:request]) {
-        [[BSBPlayerBridge sharedBridge] onNetworkURLSeen:request.URL];
+        [[BSBPlayerBridge sharedBridge] onNetworkRequestSeen:request];
     }
     NSURLSessionDataTask *(*orig)(id, SEL, NSURLRequest *) = (NSURLSessionDataTask *(*)(id, SEL, NSURLRequest *))gOrig_NSURLSession_dataTaskWithRequest;
     return orig(self, _cmd, request);
@@ -107,11 +111,35 @@ static NSURLSessionDataTask *BSB_NSURLSession_dataTaskWithRequestCompletion(
     void (^completionHandler)(NSData *, NSURLResponse *, NSError *)
 ) {
     if (request.URL && ![BSBAPIClient isInternalRequest:request]) {
-        [[BSBPlayerBridge sharedBridge] onNetworkURLSeen:request.URL];
+        [[BSBPlayerBridge sharedBridge] onNetworkRequestSeen:request];
     }
     NSURLSessionDataTask *(*orig)(id, SEL, NSURLRequest *, void (^)(NSData *, NSURLResponse *, NSError *)) =
         (NSURLSessionDataTask *(*)(id, SEL, NSURLRequest *, void (^)(NSData *, NSURLResponse *, NSError *)))gOrig_NSURLSession_dataTaskWithRequestCompletion;
     return orig(self, _cmd, request, completionHandler);
+}
+
+static NSURLSessionUploadTask *BSB_NSURLSession_uploadTaskWithRequestFromData(id self, SEL _cmd, NSURLRequest *request, NSData *bodyData) {
+    if (request.URL && ![BSBAPIClient isInternalRequest:request]) {
+        [[BSBPlayerBridge sharedBridge] onNetworkRequestSeen:request];
+        if (bodyData.length > 0 && bodyData.length <= 8192) {
+            NSString *bodyStr = [[NSString alloc] initWithData:bodyData encoding:NSUTF8StringEncoding];
+            if (bodyStr.length > 0) {
+                NSString *synthetic = [NSString stringWithFormat:@"%@?%@", request.URL.absoluteString ?: @"", bodyStr];
+                [[BSBPlayerBridge sharedBridge] onNetworkURLSeen:[NSURL URLWithString:synthetic]];
+            }
+        }
+    }
+    NSURLSessionUploadTask *(*orig)(id, SEL, NSURLRequest *, NSData *) =
+        (NSURLSessionUploadTask *(*)(id, SEL, NSURLRequest *, NSData *))gOrig_NSURLSession_uploadTaskWithRequestFromData;
+    return orig(self, _cmd, request, bodyData);
+}
+
+static NSURLSessionDataTask *BSB_NSURLSession_dataTaskWithURL(id self, SEL _cmd, NSURL *url) {
+    if (url) {
+        [[BSBPlayerBridge sharedBridge] onNetworkURLSeen:url];
+    }
+    NSURLSessionDataTask *(*orig)(id, SEL, NSURL *) = (NSURLSessionDataTask *(*)(id, SEL, NSURL *))gOrig_NSURLSession_dataTaskWithURL;
+    return orig(self, _cmd, url);
 }
 
 // Generic void(id, SEL) player hook registry (supports multiple player classes cleanly)
@@ -191,7 +219,6 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     Method m = class_getInstanceMethod(cls, sel);
     if (!m) return NO;
 
-    // Only hook if this class itself (or direct superclass not yet hooked) implements it
     NSString *key = BSBIMPKey(cls, sel);
     if (gOrigVoidIMPMap()[key] != nil) return YES;
 
@@ -208,7 +235,6 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     self.hooksInstalled = YES;
 
     // 1. Hook concrete NSURLSession class cluster (e.g. __NSURLSessionLocal on iOS 15+)
-    //    so Bilibili's video detail & playurl requests are reliably observed.
     Class sessionCls = [[NSURLSession sharedSession] class] ?: [NSURLSession class];
     NSString *sessionClsName = NSStringFromClass(sessionCls) ?: @"NSURLSession";
     Method m1 = class_getInstanceMethod(sessionCls, @selector(dataTaskWithRequest:));
@@ -220,6 +246,16 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     if (m2) {
         gOrig_NSURLSession_dataTaskWithRequestCompletion = method_setImplementation(m2, (IMP)BSB_NSURLSession_dataTaskWithRequestCompletion);
         [self.hookedTargetsMutable addObject:[NSString stringWithFormat:@"-[%@ dataTaskWithRequest:completionHandler:]", sessionClsName]];
+    }
+    Method m3 = class_getInstanceMethod(sessionCls, @selector(uploadTaskWithRequest:fromData:));
+    if (m3) {
+        gOrig_NSURLSession_uploadTaskWithRequestFromData = method_setImplementation(m3, (IMP)BSB_NSURLSession_uploadTaskWithRequestFromData);
+        [self.hookedTargetsMutable addObject:[NSString stringWithFormat:@"-[%@ uploadTaskWithRequest:fromData:]", sessionClsName]];
+    }
+    Method m4 = class_getInstanceMethod(sessionCls, @selector(dataTaskWithURL:));
+    if (m4) {
+        gOrig_NSURLSession_dataTaskWithURL = method_setImplementation(m4, (IMP)BSB_NSURLSession_dataTaskWithURL);
+        [self.hookedTargetsMutable addObject:[NSString stringWithFormat:@"-[%@ dataTaskWithURL:]", sessionClsName]];
     }
 
     // 2. Hook Bilibili iOS native IJK player classes (verified across Bilibili iOS 8.x & 9.x)
@@ -241,7 +277,7 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
         }
     }
 
-    // 3. Hook AVPlayer as universal fallback (e.g. PiP / HLS / Story / fallback streams)
+    // 3. Hook AVPlayer as universal fallback
     Class avCls = [AVPlayer class];
     Method avReplace = class_getInstanceMethod(avCls, @selector(replaceCurrentItemWithPlayerItem:));
     if (avReplace) {
@@ -255,6 +291,23 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
 
 #pragma mark - Video Identity (BVID / CID) Detection
 
+- (void)onNetworkRequestSeen:(nullable NSURLRequest *)request {
+    if (!request.URL) return;
+    [self onNetworkURLSeen:request.URL];
+
+    NSData *body = request.HTTPBody;
+    if (body.length > 0 && body.length <= 8192) {
+        NSString *host = request.URL.host.lowercaseString ?: @"";
+        if ([host containsString:@"bilibili.com"] || [host containsString:@"biliapi.net"] || [host containsString:@"biliapi.com"]) {
+            NSString *bodyStr = [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding];
+            if (bodyStr.length > 0) {
+                NSString *combined = [NSString stringWithFormat:@"%@?%@", request.URL.absoluteString ?: @"", bodyStr];
+                [self inspectVideoQueryString:combined path:(request.URL.path.lowercaseString ?: @"") source:@"NetworkBody"];
+            }
+        }
+    }
+}
+
 - (void)onNetworkURLSeen:(nullable NSURL *)url {
     if (!url) return;
     NSString *host = url.host.lowercaseString ?: @"";
@@ -266,14 +319,24 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
 
     NSString *absStr = url.absoluteString ?: @"";
     NSString *path = url.path.lowercaseString ?: @"";
+    [self inspectVideoQueryString:absStr path:path source:@"Network"];
+}
 
-    // Filter to video detail / playurl / player info endpoints to avoid feed thumbnail noise
+- (void)inspectVideoQueryString:(NSString *)absStr path:(NSString *)path source:(NSString *)source {
+    // Filter to video detail / playurl / heartbeat / dm / reply / stat endpoints (avoid feed thumbnail noise)
     BOOL isVideoEndpoint =
         [path containsString:@"/view"] ||
         [path containsString:@"playurl"] ||
         [path containsString:@"playview"] ||
-        [path containsString:@"/player/"] ||
-        [path containsString:@"/video/"];
+        [path containsString:@"/player"] ||
+        [path containsString:@"/video/"] ||
+        [path containsString:@"heartbeat"] ||
+        [path containsString:@"history/report"] ||
+        [path containsString:@"/dm/"] ||
+        [path containsString:@"/online"] ||
+        [path containsString:@"/reply/main"] ||
+        [path containsString:@"/stat"] ||
+        [path containsString:@"/share"];
 
     if (!isVideoEndpoint) return;
 
@@ -281,6 +344,12 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     uint64_t foundAID   = [BSBBvidConverter extractNumericParam:@"aid" fromURLString:absStr];
     if (foundAID == 0) {
         foundAID = [BSBBvidConverter extractNumericParam:@"avid" fromURLString:absStr];
+    }
+    if (foundAID == 0 && [path containsString:@"/reply/main"]) {
+        uint64_t rtype = [BSBBvidConverter extractNumericParam:@"type" fromURLString:absStr];
+        if (rtype == 1) {
+            foundAID = [BSBBvidConverter extractNumericParam:@"oid" fromURLString:absStr];
+        }
     }
     uint64_t foundCID = [BSBBvidConverter extractNumericParam:@"cid" fromURLString:absStr];
 
@@ -291,35 +360,331 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     if (foundBVID.length == 12) {
         NSString *cidStr = foundCID > 0 ? [NSString stringWithFormat:@"%llu", foundCID] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self updateDetectedBVID:foundBVID cid:cidStr source:@"Network"];
+            [self updateDetectedBVID:foundBVID cid:cidStr source:source];
         });
     }
 }
 
-- (void)inspectPlayerForVideoID:(id)player {
-    // Try extracting BVID/CID from IJKMediaPlayerItem or AVURLAsset if available
-    id item = BSBSafePropertyValue(player, @"currentItem");
-    if (item) {
-        if ([item isKindOfClass:[AVPlayerItem class]]) {
-            AVAsset *asset = [(AVPlayerItem *)item asset];
-            if ([asset isKindOfClass:[AVURLAsset class]]) {
-                NSURL *u = [(AVURLAsset *)asset URL];
-                NSString *bv = [BSBBvidConverter extractBVIDFromString:u.absoluteString];
-                if (bv) {
-                    [self updateDetectedBVID:bv cid:nil source:@"AVURLAsset"];
-                    return;
+#pragma mark - ARC-Safe Runtime Property Graph Scanner (gRPC-Proof)
+
+static BOOL BSBIsSystemClassPrefix(NSString *clsName) {
+    if (!clsName.length) return YES;
+    return [clsName hasPrefix:@"UI"] ||
+           [clsName hasPrefix:@"_UI"] ||
+           [clsName hasPrefix:@"NS"] ||
+           [clsName hasPrefix:@"__NS"] ||
+           [clsName hasPrefix:@"CA"] ||
+           [clsName hasPrefix:@"CF"] ||
+           [clsName hasPrefix:@"OS_"] ||
+           [clsName hasPrefix:@"BSB"] ||
+           [clsName hasPrefix:@"BPP"];
+}
+
+static BOOL BSBIsForbiddenPropertyName(NSString *lower) {
+    if (!lower.length) return YES;
+    if ([lower isEqualToString:@"view"] ||
+        [lower isEqualToString:@"window"] ||
+        [lower isEqualToString:@"superview"] ||
+        [lower isEqualToString:@"delegate"] ||
+        [lower isEqualToString:@"datasource"] ||
+        [lower isEqualToString:@"navigationcontroller"] ||
+        [lower isEqualToString:@"tabbarcontroller"] ||
+        [lower isEqualToString:@"parentviewcontroller"] ||
+        [lower isEqualToString:@"presentingviewcontroller"] ||
+        [lower isEqualToString:@"presentedviewcontroller"] ||
+        [lower isEqualToString:@"splitviewcontroller"] ||
+        [lower isEqualToString:@"rootviewcontroller"] ||
+        [lower isEqualToString:@"viewifloaded"] ||
+        [lower isEqualToString:@"tableview"] ||
+        [lower isEqualToString:@"collectionview"] ||
+        [lower isEqualToString:@"scrollview"] ||
+        [lower isEqualToString:@"description"] ||
+        [lower isEqualToString:@"debugdescription"] ||
+        [lower hasPrefix:@"_"]) {
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL BSBIsIDPropertyName(NSString *lower) {
+    return [lower isEqualToString:@"bvid"] ||
+           [lower isEqualToString:@"bv_id"] ||
+           [lower hasSuffix:@"bvid"] ||
+           [lower isEqualToString:@"aid"] ||
+           [lower isEqualToString:@"avid"] ||
+           [lower hasSuffix:@"_aid"] ||
+           [lower hasSuffix:@"aid"] ||
+           [lower hasSuffix:@"avid"] ||
+           [lower isEqualToString:@"cid"] ||
+           [lower hasSuffix:@"_cid"] ||
+           [lower hasSuffix:@"cid"] ||
+           [lower isEqualToString:@"url"] ||
+           [lower isEqualToString:@"uri"] ||
+           [lower isEqualToString:@"pageurl"] ||
+           [lower isEqualToString:@"routerurl"] ||
+           [lower isEqualToString:@"shareurl"] ||
+           [lower isEqualToString:@"contenturl"];
+}
+
+static BOOL BSBIsContainerPropertyName(NSString *lower) {
+    return [lower containsString:@"model"] ||
+           [lower containsString:@"detail"] ||
+           [lower containsString:@"video"] ||
+           [lower containsString:@"context"] ||
+           [lower containsString:@"data"] ||
+           [lower containsString:@"info"] ||
+           [lower containsString:@"param"] ||
+           [lower containsString:@"item"] ||
+           [lower containsString:@"arc"] ||
+           [lower containsString:@"page"] ||
+           [lower containsString:@"play"] ||
+           [lower containsString:@"ugc"] ||
+           [lower containsString:@"media"] ||
+           [lower containsString:@"state"] ||
+           [lower containsString:@"store"] ||
+           [lower containsString:@"meta"] ||
+           [lower containsString:@"entity"] ||
+           [lower containsString:@"router"] ||
+           [lower containsString:@"story"] ||
+           [lower containsString:@"archive"];
+}
+
+static void BSBExtractFromStringOrURL(NSString *str, NSString *propLower, NSString * __autoreleasing *bvidOut, uint64_t *aidOut, uint64_t *cidOut) {
+    if (!str.length) return;
+    if (!*bvidOut) {
+        NSString *bv = [BSBBvidConverter extractBVIDFromString:str];
+        if (bv) *bvidOut = bv;
+    }
+    if (*aidOut == 0) {
+        uint64_t a = [BSBBvidConverter extractNumericParam:@"aid" fromURLString:str];
+        if (a == 0) a = [BSBBvidConverter extractNumericParam:@"avid" fromURLString:str];
+        if (a == 0 && ([propLower isEqualToString:@"aid"] || [propLower isEqualToString:@"avid"] || [propLower hasSuffix:@"aid"] || [propLower hasSuffix:@"avid"])) {
+            unsigned long long parsed = strtoull(str.UTF8String, NULL, 10);
+            if (parsed >= 100 && parsed < 100000000000000ULL) a = (uint64_t)parsed;
+        }
+        if (a == 0) {
+            // Check bilibili://video/1234567890
+            NSRange vr = [str rangeOfString:@"/video/" options:NSCaseInsensitiveSearch];
+            if (vr.location != NSNotFound) {
+                NSString *tail = [str substringFromIndex:NSMaxRange(vr)];
+                unsigned long long parsed = strtoull(tail.UTF8String, NULL, 10);
+                if (parsed >= 100 && parsed < 100000000000000ULL) a = (uint64_t)parsed;
+            }
+        }
+        if (a > 0) *aidOut = a;
+    }
+    if (*cidOut == 0) {
+        uint64_t c = [BSBBvidConverter extractNumericParam:@"cid" fromURLString:str];
+        if (c == 0 && ([propLower isEqualToString:@"cid"] || [propLower hasSuffix:@"cid"])) {
+            unsigned long long parsed = strtoull(str.UTF8String, NULL, 10);
+            if (parsed >= 1000 && parsed < 100000000000000ULL) c = (uint64_t)parsed;
+        }
+        if (c > 0) *cidOut = c;
+    }
+}
+
+static void BSBScanObjectGraph(
+    id obj,
+    NSInteger depth,
+    NSHashTable *visited,
+    NSInteger *nodesVisited,
+    NSString * __autoreleasing *bvidOut,
+    uint64_t *aidOut,
+    uint64_t *cidOut
+) {
+    if (!obj || depth > 3 || *nodesVisited > 140) return;
+    if (*bvidOut && *cidOut > 0) return;
+    if ([visited containsObject:obj]) return;
+    [visited addObject:obj];
+    (*nodesVisited)++;
+
+    if ([obj isKindOfClass:[NSString class]]) {
+        BSBExtractFromStringOrURL((NSString *)obj, @"", bvidOut, aidOut, cidOut);
+        return;
+    }
+    if ([obj isKindOfClass:[NSURL class]]) {
+        BSBExtractFromStringOrURL([(NSURL *)obj absoluteString], @"url", bvidOut, aidOut, cidOut);
+        return;
+    }
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *d = (NSDictionary *)obj;
+        NSArray<NSString *> *idKeys = @[@"bvid", @"bv_id", @"bvId", @"aid", @"avid", @"cid", @"url", @"uri"];
+        for (NSString *k in idKeys) {
+            id v = d[k];
+            if ([v isKindOfClass:[NSString class]]) {
+                BSBExtractFromStringOrURL((NSString *)v, k.lowercaseString, bvidOut, aidOut, cidOut);
+            } else if ([v isKindOfClass:[NSNumber class]]) {
+                uint64_t num = [(NSNumber *)v unsignedLongLongValue];
+                NSString *kl = k.lowercaseString;
+                if (*aidOut == 0 && ([kl isEqualToString:@"aid"] || [kl isEqualToString:@"avid"]) && num >= 100 && num < 100000000000000ULL) {
+                    *aidOut = num;
+                } else if (*cidOut == 0 && [kl isEqualToString:@"cid"] && num >= 1000 && num < 100000000000000ULL) {
+                    *cidOut = num;
                 }
             }
-        } else {
-            id bv = BSBSafePropertyValue(item, @"bvid");
-            id cid = BSBSafePropertyValue(item, @"cid");
-            if ([bv isKindOfClass:[NSString class]] && [BSBBvidConverter isValidBVID:bv]) {
-                NSString *cidStr = cid ? [NSString stringWithFormat:@"%@", cid] : nil;
-                [self updateDetectedBVID:bv cid:cidStr source:@"PlayerItem"];
+        }
+        return;
+    }
+
+    // Collect candidate getter names from declared properties of non-system class hierarchy
+    NSMutableSet<NSString *> *candidateProps = [NSMutableSet setWithObjects:
+        @"bvid", @"bvId", @"bv_id", @"aid", @"avid", @"avId", @"cid",
+        @"currentItem", @"mediaItem", @"videoDetail", @"detailModel", @"viewModel",
+        @"dataModel", @"model", @"arc", @"archive", @"videoInfo", @"context",
+        @"playerContext", @"pageContext", @"routerParams", @"params", @"url", @"URL",
+        @"pageURL", @"contentURL", @"playInfo", @"player", @"playerController", nil];
+
+    Class cls = object_getClass(obj);
+    int classHops = 0;
+    while (cls && classHops < 4) {
+        NSString *clsName = NSStringFromClass(cls) ?: @"";
+        if (BSBIsSystemClassPrefix(clsName)) break;
+
+        unsigned int propCount = 0;
+        objc_property_t *props = class_copyPropertyList(cls, &propCount);
+        if (props) {
+            for (unsigned int i = 0; i < propCount; i++) {
+                const char *cname = property_getName(props[i]);
+                if (!cname) continue;
+                NSString *pname = [NSString stringWithUTF8String:cname];
+                NSString *lower = pname.lowercaseString;
+                if (BSBIsForbiddenPropertyName(lower)) continue;
+                if (BSBIsIDPropertyName(lower) || BSBIsContainerPropertyName(lower)) {
+                    [candidateProps addObject:pname];
+                }
+            }
+            free(props);
+        }
+        cls = class_getSuperclass(cls);
+        classHops++;
+    }
+
+    // Read safe 0-arg getters via verified NSMethodSignature
+    for (NSString *prop in candidateProps) {
+        if (*bvidOut && *cidOut > 0) break;
+        if (*nodesVisited > 140) break;
+
+        NSString *lower = prop.lowercaseString;
+        if (BSBIsForbiddenPropertyName(lower)) continue;
+
+        SEL sel = NSSelectorFromString(prop);
+        if (![obj respondsToSelector:sel]) continue;
+
+        NSMethodSignature *sig = nil;
+        @try {
+            sig = [obj methodSignatureForSelector:sel];
+        } @catch (NSException *ex) {
+            continue;
+        }
+        if (!sig || sig.numberOfArguments != 2) continue;
+
+        const char *retType = sig.methodReturnType;
+        if (!retType || retType[0] == '\0') continue;
+
+        @try {
+            if (retType[0] == '@') {
+                id (*fn)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+                id val = fn(obj, sel);
+                if (!val) continue;
+
+                if ([val isKindOfClass:[NSString class]]) {
+                    BSBExtractFromStringOrURL((NSString *)val, lower, bvidOut, aidOut, cidOut);
+                } else if ([val isKindOfClass:[NSURL class]]) {
+                    BSBExtractFromStringOrURL([(NSURL *)val absoluteString], lower, bvidOut, aidOut, cidOut);
+                } else if ([val isKindOfClass:[NSNumber class]]) {
+                    uint64_t num = [(NSNumber *)val unsignedLongLongValue];
+                    if (*aidOut == 0 && ([lower isEqualToString:@"aid"] || [lower isEqualToString:@"avid"] || [lower hasSuffix:@"aid"] || [lower hasSuffix:@"avid"]) &&
+                        num >= 100 && num < 100000000000000ULL) {
+                        *aidOut = num;
+                    } else if (*cidOut == 0 && ([lower isEqualToString:@"cid"] || [lower hasSuffix:@"cid"]) &&
+                               num >= 1000 && num < 100000000000000ULL) {
+                        *cidOut = num;
+                    }
+                } else if ([val isKindOfClass:[NSDictionary class]]) {
+                    BSBScanObjectGraph(val, depth + 1, visited, nodesVisited, bvidOut, aidOut, cidOut);
+                } else if (depth < 3 && !BSBIsSystemClassPrefix(NSStringFromClass([val class]) ?: @"")) {
+                    BSBScanObjectGraph(val, depth + 1, visited, nodesVisited, bvidOut, aidOut, cidOut);
+                }
+            } else if ((retType[0] == 'q' || retType[0] == 'Q' || retType[0] == 'l' || retType[0] == 'L') && BSBIsIDPropertyName(lower)) {
+                uint64_t (*fn)(id, SEL) = (uint64_t (*)(id, SEL))objc_msgSend;
+                uint64_t num = fn(obj, sel);
+                if (*aidOut == 0 && ([lower isEqualToString:@"aid"] || [lower isEqualToString:@"avid"] || [lower hasSuffix:@"aid"] || [lower hasSuffix:@"avid"]) &&
+                    num >= 100 && num < 100000000000000ULL) {
+                    *aidOut = num;
+                } else if (*cidOut == 0 && ([lower isEqualToString:@"cid"] || [lower hasSuffix:@"cid"]) &&
+                           num >= 1000 && num < 100000000000000ULL) {
+                    *cidOut = num;
+                }
+            } else if ((retType[0] == 'i' || retType[0] == 'I') && BSBIsIDPropertyName(lower)) {
+                uint32_t (*fn)(id, SEL) = (uint32_t (*)(id, SEL))objc_msgSend;
+                uint64_t num = (uint64_t)fn(obj, sel);
+                if (*aidOut == 0 && ([lower isEqualToString:@"aid"] || [lower isEqualToString:@"avid"] || [lower hasSuffix:@"aid"] || [lower hasSuffix:@"avid"]) &&
+                    num >= 100) {
+                    *aidOut = num;
+                } else if (*cidOut == 0 && ([lower isEqualToString:@"cid"] || [lower hasSuffix:@"cid"]) && num >= 1000) {
+                    *cidOut = num;
+                }
+            }
+        } @catch (NSException *ex) {
+            continue;
+        }
+    }
+
+    // Also scan child view controllers if this is a container VC
+    if (depth < 2 && [obj isKindOfClass:[UIViewController class]]) {
+        UIViewController *vc = (UIViewController *)obj;
+        for (UIViewController *child in vc.childViewControllers) {
+            if (*bvidOut && *cidOut > 0) break;
+            BSBScanObjectGraph(child, depth + 1, visited, nodesVisited, bvidOut, aidOut, cidOut);
+        }
+    }
+}
+
+- (nullable NSString *)discoverVideoIdentityFromObject:(nullable id)rootObject {
+    if (!rootObject && !self.activePlayer) return self.currentBVID;
+
+    NSHashTable *visited = [[NSHashTable alloc] initWithOptions:(NSPointerFunctionsOpaqueMemory | NSPointerFunctionsObjectPointerPersonality)
+                                                        capacity:64];
+    NSInteger nodesVisited = 0;
+    NSString *foundBVID = nil;
+    uint64_t foundAID = 0;
+    uint64_t foundCID = 0;
+
+    if (rootObject) {
+        BSBScanObjectGraph(rootObject, 0, visited, &nodesVisited, &foundBVID, &foundAID, &foundCID);
+    }
+    if ((!foundBVID || foundCID == 0) && self.activePlayer) {
+        BSBScanObjectGraph(self.activePlayer, 0, visited, &nodesVisited, &foundBVID, &foundAID, &foundCID);
+    }
+
+    if (!foundBVID && foundAID > 0) {
+        foundBVID = [BSBBvidConverter bvidFromAID:foundAID];
+    }
+
+    if (foundBVID.length == 12) {
+        NSString *cidStr = foundCID > 0 ? [NSString stringWithFormat:@"%llu", foundCID] : nil;
+        NSString *src = rootObject ? @"VC-PropertyScan" : @"Player-PropertyScan";
+        [self updateDetectedBVID:foundBVID cid:cidStr source:src];
+        return foundBVID;
+    }
+
+    return self.currentBVID;
+}
+
+- (void)inspectPlayerForVideoID:(id)player {
+    id item = BSBSafePropertyValue(player, @"currentItem");
+    if (item && [item isKindOfClass:[AVPlayerItem class]]) {
+        AVAsset *asset = [(AVPlayerItem *)item asset];
+        if ([asset isKindOfClass:[AVURLAsset class]]) {
+            NSURL *u = [(AVURLAsset *)asset URL];
+            NSString *bv = [BSBBvidConverter extractBVIDFromString:u.absoluteString];
+            if (bv) {
+                [self updateDetectedBVID:bv cid:nil source:@"AVURLAsset"];
                 return;
             }
         }
     }
+    [self discoverVideoIdentityFromObject:player];
 }
 
 - (void)updateDetectedBVID:(NSString *)bvid cid:(nullable NSString *)cid source:(NSString *)source {
@@ -333,6 +698,7 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
     }
 
     self.currentBVID = bvid;
+    self.lastDetectionSource = source;
     if (bvidChanged) {
         self.currentCID = cid;
         self.currentSegments = @[];

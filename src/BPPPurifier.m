@@ -1,6 +1,8 @@
 #import "BPPPurifier.h"
+#import "BSBBvidConverter.h"
 #import "BSBConfig.h"
 #import "BSBCoreC.h"
+#import "BSBPlayerBridge.h"
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
@@ -463,17 +465,53 @@ static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut
 
 #pragma mark - Hook Trampolines
 
+static void BPPSniffVideoDetailJSON(NSDictionary *dict) {
+    id dataObj = dict[@"data"];
+    if (![dataObj isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary *d = (NSDictionary *)dataObj;
+
+    // Only match single-video detail payloads (has cid/pages/dimension, NOT a multi-item feed list)
+    if (d[@"items"] != nil) return;
+
+    NSString *bvid = [d[@"bvid"] isKindOfClass:[NSString class]] ? d[@"bvid"] : nil;
+    if (![BSBBvidConverter isValidBVID:bvid]) {
+        id aidObj = d[@"aid"];
+        if ([aidObj isKindOfClass:[NSNumber class]] && (d[@"cid"] != nil || d[@"pages"] != nil)) {
+            uint64_t aid = [(NSNumber *)aidObj unsignedLongLongValue];
+            if (aid > 0) bvid = [BSBBvidConverter bvidFromAID:aid];
+        }
+    }
+    if (![BSBBvidConverter isValidBVID:bvid]) return;
+
+    NSString *cidStr = nil;
+    if ([d[@"cid"] isKindOfClass:[NSNumber class]]) {
+        cidStr = [(NSNumber *)d[@"cid"] stringValue];
+    } else if ([d[@"pages"] isKindOfClass:[NSArray class]]) {
+        NSDictionary *first = [(NSArray *)d[@"pages"] firstObject];
+        if ([first isKindOfClass:[NSDictionary class]] && [first[@"cid"] isKindOfClass:[NSNumber class]]) {
+            cidStr = [(NSNumber *)first[@"cid"] stringValue];
+        }
+    }
+    if (cidStr.length > 0 || d[@"pages"] != nil || d[@"dimension"] != nil) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[BSBPlayerBridge sharedBridge] updateDetectedBVID:bvid cid:cidStr source:@"JSON"];
+        });
+    }
+}
+
 static id BPP_NSJSONSerialization_parse(id self, SEL _cmd, NSData *data, NSJSONReadingOptions opt, NSError **error) {
     id (*orig)(id, SEL, NSData *, NSJSONReadingOptions, NSError **) =
         (id (*)(id, SEL, NSData *, NSJSONReadingOptions, NSError **))gOrig_NSJSONSerialization_parse;
     id result = orig(self, _cmd, data, opt, error);
     if (!result) return nil;
 
-    BSBConfig *cfg = [BSBConfig sharedConfig];
-    if (!cfg.purifierEnabled) return result;
-
     // Avoid infinite recursion or overhead on non-dictionary payloads
     if (![result isKindOfClass:[NSDictionary class]]) return result;
+
+    BPPSniffVideoDetailJSON((NSDictionary *)result);
+
+    BSBConfig *cfg = [BSBConfig sharedConfig];
+    if (!cfg.purifierEnabled) return result;
 
     NSInteger removed = 0;
     id purified = BPPPurifyJSONObject(result, cfg, &removed, 0);
