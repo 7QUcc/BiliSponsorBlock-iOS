@@ -141,12 +141,44 @@ static void test_two_column_grid_balancer(void) {
     printf("[PASS] test_two_column_grid_balancer\n");
 }
 
+static void test_mine_page_classifier(void) {
+    /* Core protected items must NEVER be hidden regardless of section */
+    assert(bpp_classify_mine_item("设置", "bilibili://user_center/setting", "更多服务") == BPP_MINE_ITEM_KEEP);
+    assert(bpp_classify_mine_item("离线缓存", "bilibili://user_center/download", "") == BPP_MINE_ITEM_KEEP);
+    assert(bpp_classify_mine_item("历史记录", "bilibili://user_center/history", "") == BPP_MINE_ITEM_KEEP);
+    assert(bpp_classify_mine_item("我的收藏", "bilibili://user_center/favorite", "") == BPP_MINE_ITEM_KEEP);
+    assert(bpp_classify_mine_item("稍后再看", "bilibili://user_center/watch_later", "") == BPP_MINE_ITEM_KEEP);
+
+    /* Creator center section and items */
+    assert(bpp_is_mine_creator_section("创作中心"));
+    assert(bpp_classify_mine_item("稿件管理", "", "创作中心") == BPP_MINE_ITEM_CREATOR);
+    assert(bpp_classify_mine_item("开播福利", "", "创作中心") == BPP_MINE_ITEM_CREATOR);
+
+    /* Annual report / activity banners */
+    assert(bpp_classify_mine_item("【年度报告】你的 2026 年报上线啦>>", "", "") == BPP_MINE_ITEM_ACTIVITY);
+
+    /* Recommend / My Services clutter */
+    assert(bpp_classify_mine_item("在用小程序", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+    assert(bpp_classify_mine_item("我的课程", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+    assert(bpp_classify_mine_item("看视频免流量", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+    assert(bpp_classify_mine_item("个性装扮", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+    assert(bpp_classify_mine_item("游戏中心", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+    assert(bpp_classify_mine_item("未来新推广入口", "", "我的服务") == BPP_MINE_ITEM_RECOMMEND);
+
+    /* Secondary items in More Services */
+    assert(bpp_classify_mine_item("联系客服", "", "更多服务") == BPP_MINE_ITEM_MORE_EXTRA);
+    assert(bpp_classify_mine_item("青少年模式", "", "更多服务") == BPP_MINE_ITEM_MORE_EXTRA);
+
+    printf("[PASS] test_mine_page_classifier\n");
+}
+
 int main(void) {
     test_bvid_aid_conversion();
     test_skip_engine();
     test_danmaku_normalization_and_merge();
     test_bilibili_url_cleaner();
     test_two_column_grid_balancer();
+    test_mine_page_classifier();
     printf("All BiliPurePlus core tests passed!\n");
     return 0;
 }

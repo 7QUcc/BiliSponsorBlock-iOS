@@ -558,3 +558,119 @@ size_t bpp_balance_two_column_grid(const bool *is_full_width, size_t count, bool
     }
     return trimmed;
 }
+
+/* =========================================================================
+ * 6. Mine Page ("我的") Item & Section Classifier
+ * ========================================================================= */
+
+static bool str_contains_any(const char *haystack, const char *const *needles, size_t count) {
+    if (!haystack || !haystack[0]) return false;
+    for (size_t i = 0; i < count; i++) {
+        if (strstr(haystack, needles[i]) != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool bpp_is_mine_protected_item(const char *title, const char *uri) {
+    if (title && title[0]) {
+        if (strcmp(title, "设置") == 0 ||
+            strcmp(title, "設定") == 0 ||
+            strcmp(title, "Settings") == 0 ||
+            strcmp(title, "离线缓存") == 0 ||
+            strcmp(title, "離線緩存") == 0 ||
+            strcmp(title, "历史记录") == 0 ||
+            strcmp(title, "歷史記錄") == 0 ||
+            strcmp(title, "我的收藏") == 0 ||
+            strcmp(title, "稍后再看") == 0 ||
+            strcmp(title, "稍後再看") == 0) {
+            return true;
+        }
+    }
+    if (uri && uri[0]) {
+        static const char *const kProtectedURIs[] = {
+            "user_center/setting",
+            "main/setting",
+            "bilibili://setting",
+            "user_center/download",
+            "user_center/history",
+            "user_center/favorite",
+            "user_center/watch_later",
+            "bilibili://history",
+            "bilibili://collect"
+        };
+        if (str_contains_any(uri, kProtectedURIs, sizeof(kProtectedURIs) / sizeof(kProtectedURIs[0]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool bpp_is_mine_creator_section(const char *section_title) {
+    if (!section_title || !section_title[0]) return false;
+    static const char *const kCreatorSections[] = {
+        "创作中心",
+        "創作中心",
+        "主播中心",
+        "创作服务",
+        "直播中心"
+    };
+    return str_contains_any(section_title, kCreatorSections, sizeof(kCreatorSections) / sizeof(kCreatorSections[0]));
+}
+
+BPPMineItemCategory bpp_classify_mine_item(const char *title, const char *uri, const char *section_title) {
+    if (bpp_is_mine_protected_item(title, uri)) {
+        return BPP_MINE_ITEM_KEEP;
+    }
+
+    if (bpp_is_mine_creator_section(section_title)) {
+        return BPP_MINE_ITEM_CREATOR;
+    }
+
+    static const char *const kCreatorTitles[] = {
+        "创作中心", "稿件管理", "创作激励", "开播福利", "主播中心",
+        "直播数据", "主播活动", "我的稿件", "创作首页", "我要开播",
+        "创作学院", "粉丝管理", "必剪", "打卡挑战", "投稿"
+    };
+    if (str_contains_any(title, kCreatorTitles, sizeof(kCreatorTitles) / sizeof(kCreatorTitles[0]))) {
+        return BPP_MINE_ITEM_CREATOR;
+    }
+
+    static const char *const kActivityTitles[] = {
+        "年度报告", "年报", "有奖活动", "点击前往", "领福利", "活动中心", "周年"
+    };
+    if (str_contains_any(title, kActivityTitles, sizeof(kActivityTitles) / sizeof(kActivityTitles[0]))) {
+        return BPP_MINE_ITEM_ACTIVITY;
+    }
+
+    static const char *const kMoreExtraTitles[] = {
+        "联系客服", "客服", "青少年模式", "未成年", "社区公约",
+        "帮助", "反馈", "家长护航", "听视频", "定时关闭", "隐私"
+    };
+    if (str_contains_any(title, kMoreExtraTitles, sizeof(kMoreExtraTitles) / sizeof(kMoreExtraTitles[0]))) {
+        return BPP_MINE_ITEM_MORE_EXTRA;
+    }
+
+    static const char *const kRecommendTitles[] = {
+        "小程序", "课程", "课堂", "免流量", "个性装扮", "装扮",
+        "钱包", "游戏中心", "游戏", "会员购", "商城", "我的直播",
+        "直播", "漫画", "必火", "社区中心", "能量加油站", "邀好友",
+        "公益", "大航海", "勋章", "大会员", "工房", "充电",
+        "收藏集", "魔力赏", "市集", "周边", "福利", "小黑屋", "风纪"
+    };
+    if (str_contains_any(title, kRecommendTitles, sizeof(kRecommendTitles) / sizeof(kRecommendTitles[0]))) {
+        return BPP_MINE_ITEM_RECOMMEND;
+    }
+
+    if (section_title && section_title[0]) {
+        if (strstr(section_title, "我的服务") != NULL || strstr(section_title, "推荐服务") != NULL) {
+            return BPP_MINE_ITEM_RECOMMEND;
+        }
+        if (strstr(section_title, "更多服务") != NULL) {
+            return BPP_MINE_ITEM_MORE_EXTRA;
+        }
+    }
+
+    return BPP_MINE_ITEM_KEEP;
+}

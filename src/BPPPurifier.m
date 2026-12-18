@@ -152,17 +152,205 @@ static BOOL BPPIsBlockedTabDict(NSDictionary *tab, BSBConfig *cfg) {
     NSString *name  = [tab[@"name"] isKindOfClass:[NSString class]] ? tab[@"name"] : @"";
 
     if (cfg.purifyHidePublishTab) {
-        if ([tabId containsString:@"publish"] || [uri containsString:@"upper"] || [name isEqualToString:@"发布"]) {
+        if ([tabId containsString:@"publish"] ||
+            [tabId containsString:@"post"] ||
+            [tabId containsString:@"uper"] ||
+            [tabId containsString:@"upload"] ||
+            [uri containsString:@"uper"] ||
+            [uri containsString:@"upper"] ||
+            [uri containsString:@"publish"] ||
+            [uri containsString:@"add_archive"] ||
+            [name isEqualToString:@"发布"] ||
+            [name isEqualToString:@"投稿"]) {
             return YES;
         }
     }
     if (cfg.purifyHideMallTab) {
-        if ([tabId containsString:@"mall"] || [uri containsString:@"mall"] ||
-            [name containsString:@"会员购"] || [name isEqualToString:@"商城"]) {
+        if ([tabId containsString:@"mall"] ||
+            [tabId containsString:@"shop"] ||
+            [uri containsString:@"mall"] ||
+            [name containsString:@"会员购"] ||
+            [name isEqualToString:@"商城"]) {
             return YES;
         }
     }
     return NO;
+}
+
+static BOOL BPPMineSectionHasProtectedItem(NSDictionary *section) {
+    NSArray *items = [section[@"items"] isKindOfClass:[NSArray class]] ? section[@"items"] : nil;
+    for (id item in items) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *title = [item[@"title"] isKindOfClass:[NSString class]] ? item[@"title"] : @"";
+        NSString *uri   = [item[@"uri"] isKindOfClass:[NSString class]] ? item[@"uri"] : @"";
+        if (bpp_is_mine_protected_item(title.UTF8String, uri.UTF8String)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static NSMutableDictionary *BPPPurifyMinePayload(NSDictionary *dict, NSMutableDictionary *mutDict, BSBConfig *cfg, NSInteger *removedOut) {
+    if (!cfg.minePurifyEnabled) return mutDict;
+
+    BOOL looksLikeMine =
+        [dict[@"sections_v2"] isKindOfClass:[NSArray class]] ||
+        (dict[@"mid"] != nil &&
+         (dict[@"vip_section_v2"] != nil ||
+          dict[@"vip_section"] != nil ||
+          dict[@"modular_vip_section"] != nil ||
+          dict[@"live_tip"] != nil));
+    if (!looksLikeMine) return mutDict;
+
+    NSInteger removed = 0;
+
+    // 1. Hide VIP promotion banner card ("我的大会员 / 大会员中心")
+    if (cfg.mineHideVipBanner) {
+        NSArray<NSString *> *vipKeys = @[@"vip_section", @"vip_section_v2", @"modular_vip_section", @"vip_section_right", @"vip_type_banner"];
+        for (NSString *k in vipKeys) {
+            if (dict[k] != nil && dict[k] != [NSNull null]) {
+                mutDict = mutDict ?: [dict mutableCopy];
+                [mutDict removeObjectForKey:k];
+                removed++;
+            }
+        }
+    }
+
+    // 2. Hide top-level activity / annual report / promo tip banners
+    if (cfg.mineHideActivityBanner) {
+        NSArray<NSString *> *bannerKeys = @[@"live_tip", @"answer", @"rework_v1", @"mall_home", @"tips", @"banner", @"banners", @"activity_banner"];
+        for (NSString *k in bannerKeys) {
+            if (dict[k] != nil && dict[k] != [NSNull null]) {
+                mutDict = mutDict ?: [dict mutableCopy];
+                [mutDict removeObjectForKey:k];
+                removed++;
+            }
+        }
+    }
+
+    // 3. Hide creator prompts at top level if requested
+    if (cfg.mineHideCreatorCenter) {
+        if (dict[@"be_up_title"] != nil) {
+            mutDict = mutDict ?: [dict mutableCopy];
+            [mutDict removeObjectForKey:@"be_up_title"];
+            removed++;
+        }
+    }
+
+    // 4. Granularly filter `sections_v2` (创作中心, 活动条, 我的服务, 更多服务)
+    NSArray *sections = [dict[@"sections_v2"] isKindOfClass:[NSArray class]] ? dict[@"sections_v2"] : nil;
+    if (sections.count > 0) {
+        NSMutableArray *newSections = [NSMutableArray arrayWithCapacity:sections.count];
+        BOOL sectionsChanged = NO;
+
+        for (id secObj in sections) {
+            if (![secObj isKindOfClass:[NSDictionary class]]) {
+                [newSections addObject:secObj];
+                continue;
+            }
+            NSDictionary *sec = (NSDictionary *)secObj;
+            NSString *secTitle = [sec[@"title"] isKindOfClass:[NSString class]] ? sec[@"title"] : @"";
+            NSDictionary *btnDict = [sec[@"button"] isKindOfClass:[NSDictionary class]] ? sec[@"button"] : nil;
+            NSString *btnText = [btnDict[@"text"] isKindOfClass:[NSString class]] ? btnDict[@"text"] : @"";
+            NSInteger secStyle = [sec[@"style"] isKindOfClass:[NSNumber class]] ? [sec[@"style"] integerValue] : 0;
+
+            BOOL isCreatorSec =
+                bpp_is_mine_creator_section(secTitle.UTF8String) ||
+                [btnText containsString:@"发布"] ||
+                [btnText containsString:@"投稿"] ||
+                [sec[@"up_title"] isKindOfClass:[NSString class]];
+
+            if (cfg.mineHideCreatorCenter && isCreatorSec && !BPPMineSectionHasProtectedItem(sec)) {
+                sectionsChanged = YES;
+                removed++;
+                continue;
+            }
+
+            // Activity / annual-report single-row promo banner sections
+            if (cfg.mineHideActivityBanner && !BPPMineSectionHasProtectedItem(sec)) {
+                NSString *secText = [NSString stringWithFormat:@"%@ %@", secTitle, btnText];
+                if ([secText containsString:@"年度报告"] ||
+                    [secText containsString:@"年报"] ||
+                    [secText containsString:@"点击前往"] ||
+                    (secStyle == 2 && secTitle.length == 0 && !isCreatorSec)) {
+                    sectionsChanged = YES;
+                    removed++;
+                    continue;
+                }
+            }
+
+            NSArray *items = [sec[@"items"] isKindOfClass:[NSArray class]] ? sec[@"items"] : nil;
+            if (!items || items.count == 0) {
+                [newSections addObject:sec];
+                continue;
+            }
+
+            NSMutableArray *keptItems = [NSMutableArray arrayWithCapacity:items.count];
+            BOOL itemsChanged = NO;
+
+            for (id itemObj in items) {
+                if (![itemObj isKindOfClass:[NSDictionary class]]) {
+                    [keptItems addObject:itemObj];
+                    continue;
+                }
+                NSDictionary *item = (NSDictionary *)itemObj;
+                NSString *title = [item[@"title"] isKindOfClass:[NSString class]] ? item[@"title"] : @"";
+                NSString *uri   = [item[@"uri"] isKindOfClass:[NSString class]] ? item[@"uri"] : @"";
+
+                BPPMineItemCategory cat = bpp_classify_mine_item(title.UTF8String, uri.UTF8String, secTitle.UTF8String);
+                BOOL drop = NO;
+                switch (cat) {
+                    case BPP_MINE_ITEM_KEEP:
+                        drop = NO;
+                        break;
+                    case BPP_MINE_ITEM_CREATOR:
+                        drop = cfg.mineHideCreatorCenter;
+                        break;
+                    case BPP_MINE_ITEM_ACTIVITY:
+                        drop = cfg.mineHideActivityBanner;
+                        break;
+                    case BPP_MINE_ITEM_RECOMMEND:
+                        drop = cfg.mineHideRecommendServices;
+                        break;
+                    case BPP_MINE_ITEM_MORE_EXTRA:
+                        drop = cfg.mineHideMoreServices;
+                        break;
+                }
+
+                if (drop) {
+                    itemsChanged = YES;
+                    removed++;
+                } else {
+                    [keptItems addObject:item];
+                }
+            }
+
+            if (itemsChanged) {
+                sectionsChanged = YES;
+                if (keptItems.count > 0) {
+                    NSMutableDictionary *mutSec = [sec mutableCopy];
+                    mutSec[@"items"] = keptItems;
+                    if (cfg.mineHideCreatorCenter && btnDict) {
+                        [mutSec removeObjectForKey:@"button"];
+                    }
+                    [newSections addObject:mutSec];
+                }
+                // Drop completely empty sections so no orphan section headers remain
+            } else {
+                [newSections addObject:sec];
+            }
+        }
+
+        if (sectionsChanged) {
+            mutDict = mutDict ?: [dict mutableCopy];
+            mutDict[@"sections_v2"] = newSections;
+        }
+    }
+
+    if (removed > 0 && removedOut) {
+        *removedOut += removed;
+    }
+    return mutDict;
 }
 
 static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut, NSInteger depth) {
@@ -189,7 +377,7 @@ static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut
         return obj;
     }
 
-    // Inside `data` dictionary: check splash, feed items, relates, bottom tabs
+    // Inside `data` dictionary: check splash, feed items, relates, bottom tabs, mine page
     NSMutableDictionary *mutDict = nil;
     NSInteger removed = 0;
 
@@ -262,6 +450,9 @@ static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut
             mutDict[@"bottom"] = filteredTabs;
         }
     }
+
+    // 4. Mine page ("/x/v2/account/mine") granular purification
+    mutDict = BPPPurifyMinePayload(dict, mutDict, cfg, &removed);
 
     if (removed > 0 && mutDict) {
         if (removedCountOut) *removedCountOut += removed;
@@ -370,7 +561,14 @@ static void BPP_UITabBarVC_setVCs(id self, SEL _cmd, NSArray<UIViewController *>
             if (cfg.purifyHideMallTab && ([title containsString:@"会员购"] || [title isEqualToString:@"商城"] || [clsName containsString:@"mall"])) {
                 hide = YES;
             }
-            if (cfg.purifyHidePublishTab && ([title isEqualToString:@"发布"] || [clsName containsString:@"publish"])) {
+            if (cfg.purifyHidePublishTab &&
+                ([title isEqualToString:@"发布"] ||
+                 [title isEqualToString:@"投稿"] ||
+                 [clsName containsString:@"publish"] ||
+                 [clsName containsString:@"uper"] ||
+                 [clsName containsString:@"upload"] ||
+                 [clsName containsString:@"post"] ||
+                 [clsName containsString:@"plus"])) {
                 hide = YES;
             }
             if (hide) {

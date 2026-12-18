@@ -17,6 +17,12 @@ typedef NS_ENUM(NSInteger, BPPDanmakuBadgeStyle) {
     BPPDanmakuBadgeStyleParen   = 2  // 哈哈哈 (12)
 };
 
+typedef NS_ENUM(NSInteger, BPPFloatingButtonStyle) {
+    BPPFloatingButtonStyleGlassIcon = 0, // 毛玻璃圆钮（自适应浅色/深色）
+    BPPFloatingButtonStyleEdgePill  = 1, // 极简侧边细条（几乎无感）
+    BPPFloatingButtonStyleDarkGlass = 2  // 暗夜磨砂圆钮
+};
+
 FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 
 @interface BSBServerNode : NSObject
@@ -60,6 +66,14 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 @property (nonatomic, assign) BOOL purifyCleanShareURL;
 @property (nonatomic, copy) NSArray<NSString *> *blockedKeywords;
 
+// 2b. Mine Page ("我的") Granular Purification
+@property (nonatomic, assign) BOOL minePurifyEnabled;
+@property (nonatomic, assign) BOOL mineHideVipBanner;
+@property (nonatomic, assign) BOOL mineHideCreatorCenter;
+@property (nonatomic, assign) BOOL mineHideActivityBanner;
+@property (nonatomic, assign) BOOL mineHideRecommendServices;
+@property (nonatomic, assign) BOOL mineHideMoreServices;
+
 // 3. Danmaku Merger (弹幕防刷屏合并 · Pakku)
 @property (nonatomic, assign) BOOL danmakuMergeEnabled;
 @property (nonatomic, assign) double danmakuMergeWindow;       // seconds (default 15.0)
@@ -70,13 +84,16 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 // 4. Video Downloader (视频下载)
 @property (nonatomic, assign) BOOL showVideoDownloadButton;
 
-// 5. Menu Entry & Debug
+// 5. Menu Entry, Floating Button & Debug
 @property (nonatomic, assign) BOOL showFloatingButton;
+@property (nonatomic, assign) BPPFloatingButtonStyle floatingButtonStyle;
+@property (nonatomic, assign) BOOL floatingButtonAutoFade;
+@property (nonatomic, assign) double floatingButtonYRatio;
 @property (nonatomic, assign) BOOL enableGestureTrigger;
 @property (nonatomic, assign) BOOL enableSettingsInjection;
 @property (nonatomic, assign) BOOL enableDebugLog;
 
-// 5. Statistics
+// 6. Statistics
 @property (nonatomic, assign) NSInteger totalSkippedCount;
 @property (nonatomic, assign) double totalSavedSeconds;
 @property (nonatomic, assign) NSInteger totalPurifiedCount;
@@ -87,7 +104,9 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 + (nullable BSBCategoryInfo *)categoryInfoForKey:(NSString *)key;
 + (NSString *)policyDisplayName:(BSBActionPolicy)policy;
 + (NSString *)badgeStyleDisplayName:(BPPDanmakuBadgeStyle)style;
++ (NSString *)floatingStyleDisplayName:(BPPFloatingButtonStyle)style;
 - (NSString *)formatDanmaku:(NSString *)text withMergedCount:(NSInteger)count;
+- (NSInteger)enabledMinePurifyOptionCount;
 
 - (BSBActionPolicy)policyForCategory:(NSString *)categoryKey;
 - (void)setPolicy:(BSBActionPolicy)policy forCategory:(NSString *)categoryKey;

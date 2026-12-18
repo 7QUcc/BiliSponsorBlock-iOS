@@ -110,6 +110,22 @@ bool bpp_clean_bilibili_url(const char *url, char *out_buf, size_t out_cap);
  */
 size_t bpp_balance_two_column_grid(const bool *is_full_width, size_t count, bool *out_keep);
 
+/* =========================================================================
+ * 6. Mine Page ("我的") Item & Section Classifier
+ * ========================================================================= */
+
+typedef enum {
+    BPP_MINE_ITEM_KEEP       = 0, /* Protected core items (离线缓存, 历史记录, 我的收藏, 稍后再看, 设置) */
+    BPP_MINE_ITEM_CREATOR    = 1, /* Creator / Live studio items */
+    BPP_MINE_ITEM_ACTIVITY   = 2, /* Annual reports & promotional activity banners */
+    BPP_MINE_ITEM_RECOMMEND  = 3, /* Non-core recommended services (小程序, 课程, 免流量, 装扮, 钱包, 游戏, 会员购...) */
+    BPP_MINE_ITEM_MORE_EXTRA = 4  /* Secondary utility items (联系客服, 青少年模式, 社区公约...) */
+} BPPMineItemCategory;
+
+bool bpp_is_mine_protected_item(const char *title, const char *uri);
+bool bpp_is_mine_creator_section(const char *section_title);
+BPPMineItemCategory bpp_classify_mine_item(const char *title, const char *uri, const char *section_title);
+
 #ifdef __cplusplus
 }
 #endif

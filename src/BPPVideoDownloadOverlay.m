@@ -9,8 +9,105 @@
 
 static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
 
+static UIColor *BPPDownloadPinkColor(void) {
+    return [UIColor colorWithRed:0.984 green:0.447 blue:0.600 alpha:1.0];
+}
+
+#pragma mark - Frosted Adaptive In-Page Download Pill Control
+
+@interface BPPDownloadPillButton : UIControl
+@property (nonatomic, strong) UIVisualEffectView *blurView;
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *titleLabel;
+- (void)updateTitle:(NSString *)title downloading:(BOOL)downloading;
+@end
+
+@implementation BPPDownloadPillButton
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.14;
+        self.layer.shadowRadius = 8.0;
+        self.layer.shadowOffset = CGSizeMake(0, 3);
+
+        UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+        _blurView = [[UIVisualEffectView alloc] initWithEffect:blur];
+        _blurView.userInteractionEnabled = NO;
+        _blurView.clipsToBounds = YES;
+        _blurView.layer.borderWidth = 0.5;
+        _blurView.layer.borderColor = [UIColor separatorColor].CGColor;
+        [self addSubview:_blurView];
+
+        _iconView = [[UIImageView alloc] init];
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        _iconView.userInteractionEnabled = NO;
+        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        _titleLabel.textColor = [UIColor labelColor];
+        _titleLabel.userInteractionEnabled = NO;
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_iconView, _titleLabel]];
+        stack.axis = UILayoutConstraintAxisHorizontal;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.spacing = 4.5;
+        stack.userInteractionEnabled = NO;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [_blurView.contentView addSubview:stack];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [stack.centerXAnchor constraintEqualToAnchor:_blurView.contentView.centerXAnchor],
+            [stack.centerYAnchor constraintEqualToAnchor:_blurView.contentView.centerYAnchor],
+            [_iconView.widthAnchor constraintEqualToConstant:14.0],
+            [_iconView.heightAnchor constraintEqualToConstant:14.0]
+        ]];
+
+        [self updateTitle:@"下载" downloading:NO];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.blurView.frame = self.bounds;
+    self.blurView.layer.cornerRadius = CGRectGetHeight(self.bounds) * 0.5;
+}
+
+- (void)updateTitle:(NSString *)title downloading:(BOOL)downloading {
+    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:12.5 weight:UIImageSymbolWeightBold];
+    NSString *symName = downloading ? @"arrow.down.circle" : @"arrow.down";
+    self.iconView.image = [UIImage systemImageNamed:symName withConfiguration:symCfg];
+    self.iconView.tintColor = BPPDownloadPinkColor();
+    self.titleLabel.text = title;
+    self.titleLabel.textColor = downloading ? BPPDownloadPinkColor() : [UIColor labelColor];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    self.blurView.layer.borderColor = [UIColor separatorColor].CGColor;
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    [UIView animateWithDuration:0.12
+                          delay:0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.transform = highlighted ? CGAffineTransformMakeScale(0.93, 0.93) : CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+@end
+
+#pragma mark - BPPVideoDownloadOverlay
+
 @interface BPPVideoDownloadOverlay ()
-@property (nonatomic, weak, nullable) UIButton *currentButton;
+@property (nonatomic, weak, nullable) BPPDownloadPillButton *currentButton;
 @property (nonatomic, weak, nullable) UIViewController *currentHostVC;
 @property (nonatomic, assign) BOOL observersInstalled;
 @end
@@ -83,7 +180,6 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
 
     if (!nameMatches) return NO;
 
-    // Prefer top-level page VC pushed in a navigation stack (avoid tiny sub-child VCs)
     if (vc.parentViewController &&
         ![vc.parentViewController isKindOfClass:[UINavigationController class]] &&
         ![vc.parentViewController isKindOfClass:[UITabBarController class]]) {
@@ -101,7 +197,6 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
             if (![vc isKindOfClass:[UINavigationController class]] &&
                 ![vc isKindOfClass:[UITabBarController class]]) {
                 found = vc;
-                // Keep walking up if vc is a child VC inside a detail container, stop once parent is UINavigationController
                 if ([vc.parentViewController isKindOfClass:[UINavigationController class]] || vc.parentViewController == nil) {
                     return vc;
                 }
@@ -144,7 +239,6 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
 
         if (!hostVC) return;
 
-        // Avoid attaching to home/feed preview inline auto-play cards
         NSString *clsLower = NSStringFromClass([hostVC class]).lowercaseString ?: @"";
         if ([clsLower containsString:@"home"] ||
             [clsLower containsString:@"feed"] ||
@@ -169,21 +263,20 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
         return;
     }
 
-    UIButton *existing = (UIButton *)[container viewWithTag:kBPPVideoDownloadBtnTag];
-    if (existing) {
-        [container bringSubviewToFront:existing];
-        self.currentButton = existing;
+    UIView *existingView = [container viewWithTag:kBPPVideoDownloadBtnTag];
+    if ([existingView isKindOfClass:[BPPDownloadPillButton class]]) {
+        [container bringSubviewToFront:existingView];
+        self.currentButton = (BPPDownloadPillButton *)existingView;
         self.currentHostVC = vc;
         return;
     }
 
-    CGFloat btnW = 84.0;
+    CGFloat btnW = 78.0;
     CGFloat btnH = 34.0;
     CGFloat safeTop = container.safeAreaInsets.top;
     CGFloat w = CGRectGetWidth(container.bounds);
     CGFloat h = CGRectGetHeight(container.bounds);
 
-    // Position right below the 16:9 portrait video player on the right edge
     CGFloat y = safeTop + w * (9.0 / 16.0) + 12.0;
     if (playerView && playerView.window == container.window) {
         CGRect pvRect = [playerView convertRect:playerView.bounds toView:container];
@@ -193,21 +286,9 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
     }
     y = MAX(safeTop + 60.0, MIN(h - 140.0, y));
 
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    BPPDownloadPillButton *btn = [[BPPDownloadPillButton alloc] initWithFrame:CGRectMake(w - btnW - 12.0, y, btnW, btnH)];
     btn.tag = kBPPVideoDownloadBtnTag;
-    btn.frame = CGRectMake(w - btnW - 12.0, y, btnW, btnH);
     btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
-    btn.layer.cornerRadius = btnH * 0.5;
-    btn.layer.borderWidth = 0.75;
-    btn.layer.borderColor = [UIColor colorWithRed:0.984 green:0.447 blue:0.600 alpha:0.75].CGColor;
-    btn.layer.shadowColor = [UIColor blackColor].CGColor;
-    btn.layer.shadowOpacity = 0.24;
-    btn.layer.shadowRadius = 6.0;
-    btn.layer.shadowOffset = CGSizeMake(0, 2);
-    btn.backgroundColor = [UIColor colorWithRed:0.11 green:0.11 blue:0.13 alpha:0.86];
-    btn.tintColor = [UIColor whiteColor];
-
-    [self updateButton:btn title:@"下载" downloading:NO];
 
     [btn addTarget:self action:@selector(handleDownloadButtonTap:) forControlEvents:UIControlEventTouchUpInside];
 
@@ -219,28 +300,6 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
 
     self.currentButton = btn;
     self.currentHostVC = vc;
-}
-
-- (void)updateButton:(UIButton *)btn title:(NSString *)title downloading:(BOOL)downloading {
-    if (!btn) return;
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(0, 10, 0, 10);
-        cfg.imagePadding = 4.0;
-        cfg.baseForegroundColor = downloading
-            ? [UIColor colorWithRed:0.984 green:0.447 blue:0.600 alpha:1.0]
-            : [UIColor whiteColor];
-        UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:12.0 weight:UIImageSymbolWeightSemibold];
-        NSString *symName = downloading ? @"arrow.down.circle" : @"arrow.down.circle.fill";
-        cfg.image = [UIImage systemImageNamed:symName withConfiguration:symCfg];
-        NSDictionary *attrs = @{NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold]};
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:attrs];
-        btn.configuration = cfg;
-    } else {
-        [btn setTitle:title forState:UIControlStateNormal];
-        [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        btn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
-    }
 }
 
 - (void)handleButtonPan:(UIPanGestureRecognizer *)pan {
@@ -264,7 +323,7 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
         CGFloat snapX = (c.x < CGRectGetMidX(superview.bounds))
             ? (safe.left + halfW + 12.0)
             : (CGRectGetWidth(superview.bounds) - safe.right - halfW - 12.0);
-        [UIView animateWithDuration:0.22
+        [UIView animateWithDuration:0.24
                               delay:0
              usingSpringWithDamping:0.84
               initialSpringVelocity:0.5
@@ -293,7 +352,10 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
     return root;
 }
 
-- (void)handleDownloadButtonTap:(UIButton *)sender {
+- (void)handleDownloadButtonTap:(BPPDownloadPillButton *)sender {
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+
     BPPVideoDownloader *dl = [BPPVideoDownloader sharedDownloader];
 
     if (dl.isDownloading) {
@@ -305,7 +367,7 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
         [alert addAction:[UIAlertAction actionWithTitle:@"继续下载" style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:@"取消下载" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
             [dl cancelCurrentDownload];
-            [self updateButton:sender title:@"下载" downloading:NO];
+            [sender updateTitle:@"下载" downloading:NO];
         }]];
         [presenter presentViewController:alert animated:YES completion:nil];
         return;
@@ -324,15 +386,15 @@ static const NSInteger kBPPVideoDownloadBtnTag = 0x4250444C; // 'BPDL'
         return;
     }
 
-    [self updateButton:sender title:@"解析中" downloading:YES];
+    [sender updateTitle:@"解析中" downloading:YES];
 
     __weak typeof(self) weakSelf = self;
-    __weak UIButton *weakBtn = sender;
+    __weak BPPDownloadPillButton *weakBtn = sender;
     [dl downloadVideoForBVID:bvid cid:cid progress:^(double progress, NSString * _Nonnull statusText) {
         NSInteger pct = (NSInteger)llround(MAX(0.0, MIN(1.0, progress)) * 100.0);
-        [weakSelf updateButton:weakBtn title:[NSString stringWithFormat:@"%ld%%", (long)pct] downloading:YES];
+        [weakBtn updateTitle:[NSString stringWithFormat:@"%ld%%", (long)pct] downloading:YES];
     } completion:^(NSString * _Nullable localFilePath, NSString * _Nullable videoTitle, NSError * _Nullable error) {
-        [weakSelf updateButton:weakBtn title:@"下载" downloading:NO];
+        [weakBtn updateTitle:@"下载" downloading:NO];
 
         if (error || !localFilePath.length) {
             [[BSBToastHUD sharedHUD] showMessage:(error.localizedDescription ?: @"视频下载失败")

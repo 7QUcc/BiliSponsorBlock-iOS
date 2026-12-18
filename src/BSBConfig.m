@@ -32,6 +32,14 @@ static NSString *const kBPPPrefCleanShareURL    = @"com.bsb.ios.dylib.purifier.c
 static NSString *const kBPPPrefBlockedKeywords  = @"com.bsb.ios.dylib.purifier.blockedKeywords";
 static NSString *const kBPPPrefPurifiedCount    = @"com.bsb.ios.dylib.purifier.count";
 
+// Mine page purifier prefs
+static NSString *const kBPPPrefMineEnabled      = @"com.bsb.ios.dylib.purifier.mine.enabled";
+static NSString *const kBPPPrefMineVipBanner    = @"com.bsb.ios.dylib.purifier.mine.vipBanner";
+static NSString *const kBPPPrefMineCreator      = @"com.bsb.ios.dylib.purifier.mine.creator";
+static NSString *const kBPPPrefMineActivity     = @"com.bsb.ios.dylib.purifier.mine.activity";
+static NSString *const kBPPPrefMineRecommend    = @"com.bsb.ios.dylib.purifier.mine.recommend";
+static NSString *const kBPPPrefMineMoreServices = @"com.bsb.ios.dylib.purifier.mine.moreServices";
+
 // Danmaku merger prefs
 static NSString *const kBPPPrefDMEnabled        = @"com.bsb.ios.dylib.danmaku.enabled";
 static NSString *const kBPPPrefDMWindow         = @"com.bsb.ios.dylib.danmaku.window";
@@ -42,6 +50,11 @@ static NSString *const kBPPPrefDMMergedCount    = @"com.bsb.ios.dylib.danmaku.me
 
 // Downloader prefs
 static NSString *const kBPPPrefShowDownloadBtn  = @"com.bsb.ios.dylib.downloader.showVideoButton";
+
+// Floating button style prefs
+static NSString *const kBPPPrefFloatingStyle    = @"com.bsb.ios.dylib.floating.style";
+static NSString *const kBPPPrefFloatingAutoFade = @"com.bsb.ios.dylib.floating.autoFade";
+static NSString *const kBPPPrefFloatingYRatio   = @"com.bsb.ios.dylib.floating.yRatio";
 
 @implementation BSBServerNode
 @end
@@ -131,6 +144,25 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     }
 }
 
++ (NSString *)floatingStyleDisplayName:(BPPFloatingButtonStyle)style {
+    switch (style) {
+        case BPPFloatingButtonStyleEdgePill:  return @"极简侧边条";
+        case BPPFloatingButtonStyleDarkGlass: return @"暗夜磨砂圆钮";
+        case BPPFloatingButtonStyleGlassIcon:
+        default:                              return @"毛玻璃圆钮";
+    }
+}
+
+- (NSInteger)enabledMinePurifyOptionCount {
+    NSInteger c = 0;
+    if (self.mineHideVipBanner) c++;
+    if (self.mineHideCreatorCenter) c++;
+    if (self.mineHideActivityBanner) c++;
+    if (self.mineHideRecommendServices) c++;
+    if (self.mineHideMoreServices) c++;
+    return c;
+}
+
 - (NSString *)formatDanmaku:(NSString *)text withMergedCount:(NSInteger)count {
     if (!text.length || count < self.danmakuMinMergeCount) {
         return text ?: @"";
@@ -198,6 +230,14 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     reg[kBPPPrefCleanShareURL]   = @YES;
     reg[kBPPPrefBlockedKeywords] = @[];
 
+    // Mine Page Purifier
+    reg[kBPPPrefMineEnabled]      = @YES;
+    reg[kBPPPrefMineVipBanner]    = @YES;
+    reg[kBPPPrefMineCreator]      = @YES;
+    reg[kBPPPrefMineActivity]     = @YES;
+    reg[kBPPPrefMineRecommend]    = @YES;
+    reg[kBPPPrefMineMoreServices] = @NO;
+
     // Danmaku Merger
     reg[kBPPPrefDMEnabled]        = @YES;
     reg[kBPPPrefDMWindow]         = @(15.0);
@@ -208,11 +248,14 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     // Downloader
     reg[kBPPPrefShowDownloadBtn]  = @YES;
 
-    // Menu Entry & Debug
-    reg[kBSBPrefFloatingBtn]    = @NO;
-    reg[kBSBPrefGestureTrigger] = @YES;
-    reg[kBSBPrefInjectSettings] = @YES;
-    reg[kBSBPrefDebugLog]       = @NO;
+    // Menu Entry, Floating Button & Debug
+    reg[kBSBPrefFloatingBtn]      = @NO;
+    reg[kBPPPrefFloatingStyle]    = @(BPPFloatingButtonStyleGlassIcon);
+    reg[kBPPPrefFloatingAutoFade] = @YES;
+    reg[kBPPPrefFloatingYRatio]   = @(0.45);
+    reg[kBSBPrefGestureTrigger]   = @YES;
+    reg[kBSBPrefInjectSettings]   = @YES;
+    reg[kBSBPrefDebugLog]         = @NO;
 
     // Stats
     reg[kBSBPrefSkipCount]      = @(0);
@@ -364,15 +407,55 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 - (BOOL)danmakuFilterKeywords { return [self.defaults boolForKey:kBPPPrefDMFilterKeywords]; }
 - (void)setDanmakuFilterKeywords:(BOOL)danmakuFilterKeywords { [self.defaults setBool:danmakuFilterKeywords forKey:kBPPPrefDMFilterKeywords]; [self notifyChange]; }
 
+#pragma mark - Mine Page Purifier Properties
+
+- (BOOL)minePurifyEnabled { return [self.defaults boolForKey:kBPPPrefMineEnabled]; }
+- (void)setMinePurifyEnabled:(BOOL)minePurifyEnabled { [self.defaults setBool:minePurifyEnabled forKey:kBPPPrefMineEnabled]; [self notifyChange]; }
+
+- (BOOL)mineHideVipBanner { return [self.defaults boolForKey:kBPPPrefMineVipBanner]; }
+- (void)setMineHideVipBanner:(BOOL)mineHideVipBanner { [self.defaults setBool:mineHideVipBanner forKey:kBPPPrefMineVipBanner]; [self notifyChange]; }
+
+- (BOOL)mineHideCreatorCenter { return [self.defaults boolForKey:kBPPPrefMineCreator]; }
+- (void)setMineHideCreatorCenter:(BOOL)mineHideCreatorCenter { [self.defaults setBool:mineHideCreatorCenter forKey:kBPPPrefMineCreator]; [self notifyChange]; }
+
+- (BOOL)mineHideActivityBanner { return [self.defaults boolForKey:kBPPPrefMineActivity]; }
+- (void)setMineHideActivityBanner:(BOOL)mineHideActivityBanner { [self.defaults setBool:mineHideActivityBanner forKey:kBPPPrefMineActivity]; [self notifyChange]; }
+
+- (BOOL)mineHideRecommendServices { return [self.defaults boolForKey:kBPPPrefMineRecommend]; }
+- (void)setMineHideRecommendServices:(BOOL)mineHideRecommendServices { [self.defaults setBool:mineHideRecommendServices forKey:kBPPPrefMineRecommend]; [self notifyChange]; }
+
+- (BOOL)mineHideMoreServices { return [self.defaults boolForKey:kBPPPrefMineMoreServices]; }
+- (void)setMineHideMoreServices:(BOOL)mineHideMoreServices { [self.defaults setBool:mineHideMoreServices forKey:kBPPPrefMineMoreServices]; [self notifyChange]; }
+
 #pragma mark - Video Downloader Properties
 
 - (BOOL)showVideoDownloadButton { return [self.defaults boolForKey:kBPPPrefShowDownloadBtn]; }
 - (void)setShowVideoDownloadButton:(BOOL)showVideoDownloadButton { [self.defaults setBool:showVideoDownloadButton forKey:kBPPPrefShowDownloadBtn]; [self notifyChange]; }
 
-#pragma mark - Menu Entry & Debug Properties
+#pragma mark - Menu Entry, Floating Button & Debug Properties
 
 - (BOOL)showFloatingButton { return [self.defaults boolForKey:kBSBPrefFloatingBtn]; }
 - (void)setShowFloatingButton:(BOOL)showFloatingButton { [self.defaults setBool:showFloatingButton forKey:kBSBPrefFloatingBtn]; [self notifyChange]; }
+
+- (BPPFloatingButtonStyle)floatingButtonStyle {
+    return (BPPFloatingButtonStyle)[self.defaults integerForKey:kBPPPrefFloatingStyle];
+}
+- (void)setFloatingButtonStyle:(BPPFloatingButtonStyle)floatingButtonStyle {
+    [self.defaults setInteger:floatingButtonStyle forKey:kBPPPrefFloatingStyle];
+    [self notifyChange];
+}
+
+- (BOOL)floatingButtonAutoFade { return [self.defaults boolForKey:kBPPPrefFloatingAutoFade]; }
+- (void)setFloatingButtonAutoFade:(BOOL)floatingButtonAutoFade { [self.defaults setBool:floatingButtonAutoFade forKey:kBPPPrefFloatingAutoFade]; [self notifyChange]; }
+
+- (double)floatingButtonYRatio {
+    double r = [self.defaults doubleForKey:kBPPPrefFloatingYRatio];
+    return (r >= 0.08 && r <= 0.92) ? r : 0.45;
+}
+- (void)setFloatingButtonYRatio:(double)floatingButtonYRatio {
+    double clamped = MAX(0.08, MIN(0.92, floatingButtonYRatio));
+    [self.defaults setDouble:clamped forKey:kBPPPrefFloatingYRatio];
+}
 
 - (BOOL)enableGestureTrigger { return [self.defaults boolForKey:kBSBPrefGestureTrigger]; }
 - (void)setEnableGestureTrigger:(BOOL)enableGestureTrigger { [self.defaults setBool:enableGestureTrigger forKey:kBSBPrefGestureTrigger]; [self notifyChange]; }
