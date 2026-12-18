@@ -33,8 +33,27 @@ static BOOL BPPContainsBlockedKeyword(NSString * _Nullable text, NSArray<NSStrin
     return NO;
 }
 
+static BOOL BPPIsFullWidthCard(NSDictionary *item) {
+    if (![item isKindOfClass:[NSDictionary class]]) return NO;
+    NSString *cardType = [item[@"card_type"] isKindOfClass:[NSString class]] ? item[@"card_type"] : @"";
+    NSString *cardGoto = [item[@"card_goto"] isKindOfClass:[NSString class]] ? item[@"card_goto"] : @"";
+    if ([cardType hasPrefix:@"large_cover"] ||
+        [cardType hasPrefix:@"one_pic"] ||
+        [cardType hasPrefix:@"banner"] ||
+        [cardType hasPrefix:@"three_item"] ||
+        [cardType hasPrefix:@"cm_"] ||
+        [cardGoto isEqualToString:@"banner"]) {
+        return YES;
+    }
+    return NO;
+}
+
 static BOOL BPPIsFeedAdItem(NSDictionary *item, BSBConfig *cfg) {
     if (![item isKindOfClass:[NSDictionary class]]) return NO;
+
+    NSString *cardGoto = [item[@"card_goto"] isKindOfClass:[NSString class]] ? item[@"card_goto"] : @"";
+    NSString *gotoVal  = [item[@"goto"] isKindOfClass:[NSString class]] ? item[@"goto"] : @"";
+    NSString *cardType = [item[@"card_type"] isKindOfClass:[NSString class]] ? item[@"card_type"] : @"";
 
     if (cfg.purifyFeedAds) {
         id isAd = item[@"is_ad"];
@@ -46,10 +65,6 @@ static BOOL BPPIsFeedAdItem(NSDictionary *item, BSBConfig *cfg) {
         id adInfo = item[@"ad_info"];
         if ([adInfo isKindOfClass:[NSDictionary class]] && [(NSDictionary *)adInfo count] > 0) return YES;
 
-        NSString *cardGoto = [item[@"card_goto"] isKindOfClass:[NSString class]] ? item[@"card_goto"] : @"";
-        NSString *gotoVal  = [item[@"goto"] isKindOfClass:[NSString class]] ? item[@"goto"] : @"";
-        NSString *cardType = [item[@"card_type"] isKindOfClass:[NSString class]] ? item[@"card_type"] : @"";
-
         if ([gotoVal hasPrefix:@"ad_"] || [cardGoto hasPrefix:@"ad_"] ||
             [cardType containsString:@"cm_v2"] || [cardType isEqualToString:@"cm_v1"] ||
             [cardGoto isEqualToString:@"banner"]) {
@@ -57,9 +72,15 @@ static BOOL BPPIsFeedAdItem(NSDictionary *item, BSBConfig *cfg) {
         }
     }
 
+    if (cfg.purifyHideBigCards) {
+        // Remove full-width auto-playing rectangular cards in 2-column home feed
+        if ([cardType hasPrefix:@"large_cover"] || [cardType hasPrefix:@"one_pic"] ||
+            [cardType hasPrefix:@"banner"]) {
+            return YES;
+        }
+    }
+
     if (cfg.purifyHideVerticalCards) {
-        NSString *cardGoto = [item[@"card_goto"] isKindOfClass:[NSString class]] ? item[@"card_goto"] : @"";
-        NSString *gotoVal  = [item[@"goto"] isKindOfClass:[NSString class]] ? item[@"goto"] : @"";
         if ([gotoVal isEqualToString:@"vertical_av"] || [cardGoto isEqualToString:@"vertical_av"] ||
             [gotoVal isEqualToString:@"live"] || [cardGoto isEqualToString:@"live"]) {
             return YES;
@@ -76,6 +97,52 @@ static BOOL BPPIsFeedAdItem(NSDictionary *item, BSBConfig *cfg) {
     }
 
     return NO;
+}
+
+static NSArray *BPPBalanceTwoColumnItems(NSArray *items) {
+    if (items.count < 2) return items;
+
+    // Only apply 2-column grid balancing when this array looks like a home feed
+    // (contains small_cover_* 2-column cards).
+    BOOL hasSmallCover = NO;
+    for (id elem in items) {
+        if ([elem isKindOfClass:[NSDictionary class]]) {
+            NSString *ct = elem[@"card_type"];
+            if ([ct isKindOfClass:[NSString class]] && [ct hasPrefix:@"small_cover"]) {
+                hasSmallCover = YES;
+                break;
+            }
+        }
+    }
+    if (!hasSmallCover) return items;
+
+    size_t n = items.count;
+    bool *isFull = (bool *)calloc(n, sizeof(bool));
+    bool *keep   = (bool *)calloc(n, sizeof(bool));
+    if (!isFull || !keep) {
+        free(isFull);
+        free(keep);
+        return items;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        id elem = items[i];
+        isFull[i] = [elem isKindOfClass:[NSDictionary class]] ? BPPIsFullWidthCard((NSDictionary *)elem) : true;
+    }
+
+    size_t trimmed = bpp_balance_two_column_grid(isFull, n, keep);
+    NSArray *result = items;
+    if (trimmed > 0) {
+        NSMutableArray *balanced = [NSMutableArray arrayWithCapacity:n - trimmed];
+        for (size_t i = 0; i < n; i++) {
+            if (keep[i]) [balanced addObject:items[i]];
+        }
+        result = balanced;
+    }
+
+    free(isFull);
+    free(keep);
+    return result;
 }
 
 static BOOL BPPIsBlockedTabDict(NSDictionary *tab, BSBConfig *cfg) {
@@ -113,7 +180,7 @@ static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut
     if (depth == 0 && [dataObj isKindOfClass:[NSDictionary class]]) {
         NSInteger subRemoved = 0;
         id newData = BPPPurifyJSONObject(dataObj, cfg, &subRemoved, depth + 1);
-        if (subRemoved > 0 && newData != dataObj) {
+        if ((subRemoved > 0 || newData != dataObj) && newData != nil) {
             NSMutableDictionary *mut = [dict mutableCopy];
             mut[@"data"] = newData;
             if (removedCountOut) *removedCountOut += subRemoved;
@@ -160,7 +227,16 @@ static id BPPPurifyJSONObject(id obj, BSBConfig *cfg, NSInteger *removedCountOut
                 [filtered addObject:elem];
             }
         }
-        if (filtered) {
+
+        NSArray *working = filtered ?: arr;
+        // Rebalance 2-column home feed `items` so ad removal never leaves a half-empty row
+        if ([key isEqualToString:@"items"]) {
+            NSArray *balanced = BPPBalanceTwoColumnItems(working);
+            if (balanced != working || filtered != nil) {
+                mutDict = mutDict ?: [dict mutableCopy];
+                mutDict[key] = balanced;
+            }
+        } else if (filtered) {
             mutDict = mutDict ?: [dict mutableCopy];
             mutDict[key] = filtered;
         }

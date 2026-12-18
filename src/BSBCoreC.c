@@ -526,3 +526,35 @@ bool bpp_clean_bilibili_url(const char *url, char *out_buf, size_t out_cap) {
     }
     return true;
 }
+
+/* =========================================================================
+ * 5. Home Feed 2-Column Grid Even-Pair Balancer
+ * ========================================================================= */
+
+size_t bpp_balance_two_column_grid(const bool *is_full_width, size_t count, bool *out_keep) {
+    if (!is_full_width || !out_keep || count == 0) return 0;
+
+    for (size_t i = 0; i < count; i++) {
+        out_keep[i] = true;
+    }
+
+    size_t trimmed = 0;
+    size_t i = 0;
+    while (i < count) {
+        if (is_full_width[i]) {
+            i++;
+            continue;
+        }
+        size_t run_start = i;
+        while (i < count && !is_full_width[i]) {
+            i++;
+        }
+        size_t run_len = i - run_start;
+        if ((run_len % 2) == 1) {
+            /* Trim the trailing odd 2-column card in this run so every row is a clean pair */
+            out_keep[i - 1] = false;
+            trimmed++;
+        }
+    }
+    return trimmed;
+}

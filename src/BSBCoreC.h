@@ -97,6 +97,19 @@ size_t bpp_merge_danmaku_batch(
  */
 bool bpp_clean_bilibili_url(const char *url, char *out_buf, size_t out_cap);
 
+/* =========================================================================
+ * 5. Home Feed 2-Column Grid Even-Pair Balancer
+ * ========================================================================= */
+
+/**
+ * Given a sequence of feed cards where `is_full_width[i]` is true for full-width
+ * single-column cards (e.g. large_cover_*) and false for 2-column cards
+ * (small_cover_*), computes `out_keep[i]` such that every contiguous run of
+ * 2-column cards has an EVEN length (eliminating blank half-row gaps after ad removal).
+ * Returns the number of cards trimmed for alignment.
+ */
+size_t bpp_balance_two_column_grid(const bool *is_full_width, size_t count, bool *out_keep);
+
 #ifdef __cplusplus
 }
 #endif

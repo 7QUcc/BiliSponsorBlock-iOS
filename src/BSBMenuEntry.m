@@ -155,7 +155,7 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
         [card addTarget:self action:@selector(openMenuAction) forControlEvents:UIControlEventTouchUpInside];
 
         UILabel *leftLbl = [[UILabel alloc] init];
-        leftLbl.text = @"⚡ 哔哩纯净增强 (BiliPurePlus)";
+        leftLbl.text = @"哔哩纯净增强 (BiliPurePlus)";
         leftLbl.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
         leftLbl.textColor = [UIColor labelColor];
         leftLbl.translatesAutoresizingMaskIntoConstraints = NO;

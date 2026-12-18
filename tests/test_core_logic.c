@@ -120,11 +120,33 @@ static void test_bilibili_url_cleaner(void) {
     printf("[PASS] test_bilibili_url_cleaner\n");
 }
 
+static void test_two_column_grid_balancer(void) {
+    /* [small, small, small, BIG, small, small, small, small, small] */
+    bool is_full[9] = { false, false, false, true, false, false, false, false, false };
+    bool keep[9]    = { 0 };
+
+    size_t trimmed = bpp_balance_two_column_grid(is_full, 9, keep);
+    /* First run had 3 small -> trim index 2; second run had 5 small -> trim index 8 */
+    assert(trimmed == 2);
+    assert(keep[0] && keep[1] && !keep[2]);
+    assert(keep[3]);
+    assert(keep[4] && keep[5] && keep[6] && keep[7] && !keep[8]);
+
+    /* Already even run -> 0 trimmed */
+    bool even_full[4] = { false, false, false, false };
+    bool even_keep[4] = { 0 };
+    assert(bpp_balance_two_column_grid(even_full, 4, even_keep) == 0);
+    assert(even_keep[0] && even_keep[1] && even_keep[2] && even_keep[3]);
+
+    printf("[PASS] test_two_column_grid_balancer\n");
+}
+
 int main(void) {
     test_bvid_aid_conversion();
     test_skip_engine();
     test_danmaku_normalization_and_merge();
     test_bilibili_url_cleaner();
+    test_two_column_grid_balancer();
     printf("All BiliPurePlus core tests passed!\n");
     return 0;
 }

@@ -24,6 +24,7 @@ static NSString *const kBSBPrefCategoryPrefix   = @"com.bsb.ios.dylib.cat.";
 static NSString *const kBPPPrefPurifierEnabled  = @"com.bsb.ios.dylib.purifier.enabled";
 static NSString *const kBPPPrefPurifySplash     = @"com.bsb.ios.dylib.purifier.splash";
 static NSString *const kBPPPrefPurifyFeedAds    = @"com.bsb.ios.dylib.purifier.feedAds";
+static NSString *const kBPPPrefHideBigCards     = @"com.bsb.ios.dylib.purifier.hideBigCards";
 static NSString *const kBPPPrefHideVertical     = @"com.bsb.ios.dylib.purifier.hideVertical";
 static NSString *const kBPPPrefHidePublishTab   = @"com.bsb.ios.dylib.purifier.hidePublishTab";
 static NSString *const kBPPPrefHideMallTab      = @"com.bsb.ios.dylib.purifier.hideMallTab";
@@ -187,6 +188,7 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
     reg[kBPPPrefPurifierEnabled] = @YES;
     reg[kBPPPrefPurifySplash]    = @YES;
     reg[kBPPPrefPurifyFeedAds]   = @YES;
+    reg[kBPPPrefHideBigCards]    = @YES;
     reg[kBPPPrefHideVertical]    = @NO;
     reg[kBPPPrefHidePublishTab]  = @NO;
     reg[kBPPPrefHideMallTab]     = @NO;
@@ -298,6 +300,9 @@ static UIColor *BSBColorFromHex(uint32_t hex) {
 
 - (BOOL)purifyFeedAds { return [self.defaults boolForKey:kBPPPrefPurifyFeedAds]; }
 - (void)setPurifyFeedAds:(BOOL)purifyFeedAds { [self.defaults setBool:purifyFeedAds forKey:kBPPPrefPurifyFeedAds]; [self notifyChange]; }
+
+- (BOOL)purifyHideBigCards { return [self.defaults boolForKey:kBPPPrefHideBigCards]; }
+- (void)setPurifyHideBigCards:(BOOL)purifyHideBigCards { [self.defaults setBool:purifyHideBigCards forKey:kBPPPrefHideBigCards]; [self notifyChange]; }
 
 - (BOOL)purifyHideVerticalCards { return [self.defaults boolForKey:kBPPPrefHideVertical]; }
 - (void)setPurifyHideVerticalCards:(BOOL)purifyHideVerticalCards { [self.defaults setBool:purifyHideVerticalCards forKey:kBPPPrefHideVertical]; [self notifyChange]; }

@@ -333,7 +333,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     header.backgroundColor = [UIColor clearColor];
 
     UILabel *titleLbl = [[UILabel alloc] init];
-    titleLbl.text = @"BiliPurePlus · 哔哩纯净增强 v2.0";
+    titleLbl.text = @"BiliPurePlus · 哔哩纯净增强 v2.0.1";
     titleLbl.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
     titleLbl.textColor = BSBPinkColor();
     titleLbl.textAlignment = NSTextAlignmentCenter;
@@ -394,7 +394,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch ((BPPMenuSection)section) {
         case BPPMenuSectionSponsorBlock: return 7;
-        case BPPMenuSectionPurifier:     return 8;
+        case BPPMenuSectionPurifier:     return 9;
         case BPPMenuSectionDanmaku:      return 5;
         case BPPMenuSectionMenuEntry:    return 3;
         case BPPMenuSectionServer:       return 4;
@@ -405,19 +405,19 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch ((BPPMenuSection)section) {
-        case BPPMenuSectionSponsorBlock: return @"⚡ 空降助手 (SponsorBlock)";
-        case BPPMenuSectionPurifier:     return @"🧹 净化神器 (广告 / 界面 / 链接 / 屏蔽词)";
-        case BPPMenuSectionDanmaku:      return @"💬 弹幕合并 (轻量版 Pakku)";
-        case BPPMenuSectionMenuEntry:    return @"🎛️ 插件菜单唤出方式";
-        case BPPMenuSectionServer:       return @"🌐 空降服务器节点 (Re:BSB)";
-        case BPPMenuSectionTools:        return @"🛠️ 诊断与维护";
+        case BPPMenuSectionSponsorBlock: return @"空降助手";
+        case BPPMenuSectionPurifier:     return @"界面与广告净化";
+        case BPPMenuSectionDanmaku:      return @"弹幕合并";
+        case BPPMenuSectionMenuEntry:    return @"菜单唤出方式";
+        case BPPMenuSectionServer:       return @"空降服务器节点";
+        case BPPMenuSectionTools:        return @"诊断与维护";
         default:                         return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == BPPMenuSectionPurifier) {
-        return @"部分底栏与开屏净化开关调整后，重启 B 站 App 效果最完整。屏蔽词将同时作用于推荐流与弹幕。";
+        return @"已内置双列瀑布流奇偶对齐修复，过滤广告后不会留下空缺。部分底栏与开屏选项重启 B 站后效果最完整。";
     }
     if (section == BPPMenuSectionDanmaku) {
         return @"自动把时间窗口内相同或高度相似的刷屏弹幕（如“哈哈哈”“2333”“前方高能！！”）合并为一条并附加计数角标。";
@@ -496,10 +496,11 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
             case 0: return [self switchCellTitle:@"启用净化神器" subtitle:@"控制下方所有去广告与界面净化项" tag:200 isOn:cfg.purifierEnabled];
             case 1: return [self switchCellTitle:@"去除开屏广告" subtitle:@"拦截开屏接口并自动跳过开屏页" tag:201 isOn:cfg.purifySplashAds];
             case 2: return [self switchCellTitle:@"去除首页与详情页广告" subtitle:@"过滤推广卡片、商单流与 Banner 广告" tag:202 isOn:cfg.purifyFeedAds];
-            case 3: return [self switchCellTitle:@"纯净分享链接" subtitle:@"复制/分享时自动移除 vd_source 等追踪参数" tag:203 isOn:cfg.purifyCleanShareURL];
-            case 4: return [self switchCellTitle:@"隐藏首页竖屏/直播卡片" subtitle:@"让首页更专注于常规横屏投稿" tag:204 isOn:cfg.purifyHideVerticalCards];
-            case 5: return [self switchCellTitle:@"隐藏底部「发布 (+)」按钮" subtitle:@"减少误触底部中间加号按钮" tag:205 isOn:cfg.purifyHidePublishTab];
-            case 6: return [self switchCellTitle:@"隐藏底部「会员购」Tab" subtitle:@"精简底部导航栏标签" tag:206 isOn:cfg.purifyHideMallTab];
+            case 3: return [self switchCellTitle:@"去除首页通栏大视频卡片" subtitle:@"消除整行自动播放大图，保持整齐双列" tag:207 isOn:cfg.purifyHideBigCards];
+            case 4: return [self switchCellTitle:@"纯净分享链接" subtitle:@"复制/分享时自动移除 vd_source 等追踪参数" tag:203 isOn:cfg.purifyCleanShareURL];
+            case 5: return [self switchCellTitle:@"隐藏首页竖屏/直播卡片" subtitle:@"让首页更专注于常规横屏投稿" tag:204 isOn:cfg.purifyHideVerticalCards];
+            case 6: return [self switchCellTitle:@"隐藏底部「发布 (+)」按钮" subtitle:@"减少误触底部中间加号按钮" tag:205 isOn:cfg.purifyHidePublishTab];
+            case 7: return [self switchCellTitle:@"隐藏底部「会员购」Tab" subtitle:@"精简底部导航栏标签" tag:206 isOn:cfg.purifyHideMallTab];
             default: {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
                 cell.textLabel.text = @"防剧透 / 标题党屏蔽词";
@@ -622,6 +623,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         case 204: cfg.purifyHideVerticalCards = sw.isOn; break;
         case 205: cfg.purifyHidePublishTab = sw.isOn; break;
         case 206: cfg.purifyHideMallTab = sw.isOn; break;
+        case 207: cfg.purifyHideBigCards = sw.isOn; break;
         // Danmaku Merger
         case 300: cfg.danmakuMergeEnabled = sw.isOn; break;
         case 301: cfg.danmakuFilterKeywords = sw.isOn; break;
@@ -650,7 +652,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         return;
     }
 
-    if (indexPath.section == BPPMenuSectionPurifier && indexPath.row == 7) {
+    if (indexPath.section == BPPMenuSectionPurifier && indexPath.row == 8) {
         [self presentBlockedKeywordsEditor];
         return;
     }

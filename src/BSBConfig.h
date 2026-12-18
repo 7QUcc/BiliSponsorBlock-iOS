@@ -53,6 +53,7 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 @property (nonatomic, assign) BOOL purifierEnabled;
 @property (nonatomic, assign) BOOL purifySplashAds;
 @property (nonatomic, assign) BOOL purifyFeedAds;
+@property (nonatomic, assign) BOOL purifyHideBigCards;
 @property (nonatomic, assign) BOOL purifyHideVerticalCards;
 @property (nonatomic, assign) BOOL purifyHidePublishTab;
 @property (nonatomic, assign) BOOL purifyHideMallTab;
