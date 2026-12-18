@@ -1,5 +1,4 @@
 #import "BSBToastHUD.h"
-#import "BPPLiquidGlass.h"
 #import "BSBConfig.h"
 
 static const NSInteger kBSBMarkerOverlayTag = 0x4253424D; // 'BSBM'
@@ -57,34 +56,18 @@ static const NSInteger kBSBMarkerOverlayTag = 0x4253424D; // 'BSBM'
 
         self.currentAction = actionHandler;
 
-        BOOL useGlass = [BSBConfig sharedConfig].liquidGlassEnabled;
         UIView *pill = [[UIView alloc] init];
-        pill.backgroundColor = useGlass ? [UIColor clearColor] : [UIColor colorWithRed:0.10 green:0.10 blue:0.12 alpha:0.90];
+        pill.backgroundColor = [UIColor colorWithRed:0.10 green:0.10 blue:0.12 alpha:0.90];
         pill.layer.cornerRadius = 19.0;
-        pill.layer.borderWidth = useGlass ? 0.5 : 0.75;
-        pill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:(useGlass ? 0.28 : 0.14)].CGColor;
+        pill.layer.borderWidth = 0.75;
+        pill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
         pill.layer.shadowColor = [UIColor blackColor].CGColor;
-        pill.layer.shadowOpacity = 0.25;
+        pill.layer.shadowOpacity = 0.28;
         pill.layer.shadowRadius = 10.0;
         pill.layer.shadowOffset = CGSizeMake(0, 4);
         pill.translatesAutoresizingMaskIntoConstraints = NO;
         pill.alpha = 0.0;
         pill.transform = CGAffineTransformMakeTranslation(0, 12);
-
-        if (useGlass) {
-            UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:[BPPLiquidGlass makeGlassEffectInteractive:YES]];
-            bg.translatesAutoresizingMaskIntoConstraints = NO;
-            bg.layer.cornerRadius = 19.0;
-            bg.clipsToBounds = YES;
-            bg.userInteractionEnabled = NO;
-            [pill addSubview:bg];
-            [NSLayoutConstraint activateConstraints:@[
-                [bg.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor],
-                [bg.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor],
-                [bg.topAnchor constraintEqualToAnchor:pill.topAnchor],
-                [bg.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor]
-            ]];
-        }
 
         UIView *dot = [[UIView alloc] init];
         dot.backgroundColor = accentColor ?: [UIColor colorWithRed:0.984 green:0.447 blue:0.600 alpha:1.0];
@@ -93,7 +76,7 @@ static const NSInteger kBSBMarkerOverlayTag = 0x4253424D; // 'BSBM'
 
         UILabel *label = [[UILabel alloc] init];
         label.text = message;
-        label.textColor = useGlass ? [UIColor labelColor] : [UIColor whiteColor];
+        label.textColor = [UIColor whiteColor];
         label.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
         label.numberOfLines = 1;
         label.lineBreakMode = NSLineBreakByTruncatingTail;

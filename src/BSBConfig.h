@@ -67,10 +67,8 @@ FOUNDATION_EXPORT NSString *const BSBConfigDidChangeNotification;
 @property (nonatomic, assign) BPPDanmakuBadgeStyle danmakuBadgeStyle;
 @property (nonatomic, assign) BOOL danmakuFilterKeywords;
 
-// 4. Liquid Glass (液态玻璃外观)
-@property (nonatomic, assign) BOOL liquidGlassEnabled;
-@property (nonatomic, assign) BOOL liquidGlassNativeExperiment;
-@property (nonatomic, assign) NSInteger liquidGlassStyle; // 0 = regular, 1 = clear
+// 4. Video Downloader (视频下载)
+@property (nonatomic, assign) BOOL showVideoDownloadButton;
 
 // 5. Menu Entry & Debug
 @property (nonatomic, assign) BOOL showFloatingButton;

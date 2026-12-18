@@ -1,6 +1,5 @@
 #import "BSBSettingsViewController.h"
 #import "BPPDanmakuMerger.h"
-#import "BPPLiquidGlass.h"
 #import "BPPPurifier.h"
 #import "BPPVideoDownloader.h"
 #import "BSBAPIClient.h"
@@ -255,11 +254,10 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     BPPMenuSectionSponsorBlock = 0,
     BPPMenuSectionPurifier     = 1,
     BPPMenuSectionDanmaku      = 2,
-    BPPMenuSectionLiquidGlass  = 3,
-    BPPMenuSectionDownloader   = 4,
-    BPPMenuSectionMenuEntry    = 5,
-    BPPMenuSectionServer       = 6,
-    BPPMenuSectionTools        = 7,
+    BPPMenuSectionDownloader   = 3,
+    BPPMenuSectionMenuEntry    = 4,
+    BPPMenuSectionServer       = 5,
+    BPPMenuSectionTools        = 6,
     BPPMenuSectionCount
 };
 
@@ -338,7 +336,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     header.backgroundColor = [UIColor clearColor];
 
     UILabel *titleLbl = [[UILabel alloc] init];
-    titleLbl.text = @"BiliPurePlus · 哔哩纯净增强 v2.1.0";
+    titleLbl.text = @"BiliPurePlus · 哔哩纯净增强 v2.2.0";
     titleLbl.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
     titleLbl.textColor = BSBPinkColor();
     titleLbl.textAlignment = NSTextAlignmentCenter;
@@ -372,7 +370,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
 - (void)updateHeaderStats {
     BSBConfig *cfg = [BSBConfig sharedConfig];
     self.headerStatsLabel.text = [NSString stringWithFormat:
-                                  @"空降跳过 %ld 次 (省 %@) · 净化 %ld 条 · 合并弹幕 %ld 条\n空降助手 · 广告净化 · 弹幕合并 · 液态玻璃 · 视频下载",
+                                  @"空降跳过 %ld 次 (省 %@) · 净化 %ld 条 · 合并弹幕 %ld 条\n空降助手 · 广告净化 · 弹幕合并 · 视频页一键下载",
                                   (long)cfg.totalSkippedCount,
                                   BSBFormatSavedTime(cfg.totalSavedSeconds),
                                   (long)cfg.totalPurifiedCount,
@@ -401,8 +399,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         case BPPMenuSectionSponsorBlock: return 7;
         case BPPMenuSectionPurifier:     return 9;
         case BPPMenuSectionDanmaku:      return 5;
-        case BPPMenuSectionLiquidGlass:  return 3;
-        case BPPMenuSectionDownloader:   return 2;
+        case BPPMenuSectionDownloader:   return 3;
         case BPPMenuSectionMenuEntry:    return 3;
         case BPPMenuSectionServer:       return 4;
         case BPPMenuSectionTools:        return 4;
@@ -415,7 +412,6 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         case BPPMenuSectionSponsorBlock: return @"空降助手";
         case BPPMenuSectionPurifier:     return @"界面与广告净化";
         case BPPMenuSectionDanmaku:      return @"弹幕合并";
-        case BPPMenuSectionLiquidGlass:  return @"液态玻璃外观";
         case BPPMenuSectionDownloader:   return @"视频下载";
         case BPPMenuSectionMenuEntry:    return @"菜单唤出方式";
         case BPPMenuSectionServer:       return @"空降服务器节点";
@@ -431,14 +427,8 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     if (section == BPPMenuSectionDanmaku) {
         return @"自动把时间窗口内相同或高度相似的刷屏弹幕合并为一条并附加计数角标。";
     }
-    if (section == BPPMenuSectionLiquidGlass) {
-        BOOL hasNative = [BPPLiquidGlass isNativeLiquidGlassRuntimeAvailable];
-        return hasNative
-            ? @"当前系统已检测到 iOS 26+ 原生 UIGlassEffect。开启或切换原生实验配置后，彻底重启一次 B 站效果最完整。"
-            : @"当前系统低于 iOS 26，开启后将使用毛玻璃悬浮胶囊材质近似渲染。";
-    }
     if (section == BPPMenuSectionDownloader) {
-        return @"直接解析常规投稿视频的高清 MP4 直链，下载后可保存到系统相册或「文件」App（版权加密番剧暂不支持）。";
+        return @"进入视频播放页后，页面右侧会自动显示可拖动的「下载」按钮，点击即可后台下载高清 MP4 并保存到相册或「文件」。";
     }
     if (section == BPPMenuSectionServer) {
         return @"仅发送 BV 号 SHA-256 前 4 位哈希前缀查询片段，不上传账号信息与观看历史。";
@@ -561,33 +551,17 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         }
     }
 
-    // Section 3: Liquid Glass
-    if (indexPath.section == BPPMenuSectionLiquidGlass) {
-        if (indexPath.row == 0) {
-            return [self switchCellTitle:@"开启液态玻璃效果"
-                                subtitle:@"为底栏、导航栏与悬浮提示条启用悬浮玻璃材质"
-                                     tag:600
-                                    isOn:cfg.liquidGlassEnabled];
-        }
-        if (indexPath.row == 1) {
-            return [self switchCellTitle:@"解锁 B 站原生适配实验"
-                                subtitle:@"自动备份并写入 dd_core_data 原生实验开关"
-                                     tag:601
-                                    isOn:cfg.liquidGlassNativeExperiment];
-        }
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        cell.textLabel.text = @"玻璃材质风格";
-        cell.detailTextLabel.text = (cfg.liquidGlassStyle == 1) ? @"通透玻璃 (Clear)" : @"标准玻璃 (Regular)";
-        cell.detailTextLabel.textColor = BSBPinkColor();
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
-    }
-
-    // Section 4: Video Downloader
+    // Section 3: Video Downloader
     if (indexPath.section == BPPMenuSectionDownloader) {
         if (indexPath.row == 0) {
+            return [self switchCellTitle:@"视频页显示下载按钮"
+                                subtitle:@"进入视频页自动在右侧显示可拖动「下载」按钮"
+                                     tag:600
+                                    isOn:cfg.showVideoDownloadButton];
+        }
+        if (indexPath.row == 1) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.textLabel.text = @"下载当前播放的视频";
+            cell.textLabel.text = @"立即下载当前播放的视频";
             cell.textLabel.textColor = bridge.currentBVID.length > 0 ? BSBPinkColor() : [UIColor labelColor];
             cell.detailTextLabel.text = bridge.currentBVID.length > 0
                 ? [NSString stringWithFormat:@"当前识别：%@（点击下载高清 MP4）", bridge.currentBVID]
@@ -604,14 +578,14 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         return cell;
     }
 
-    // Section 5: Menu Entry
+    // Section 4: Menu Entry
     if (indexPath.section == BPPMenuSectionMenuEntry) {
         if (indexPath.row == 0) return [self switchCellTitle:@"自动注入 B 站设置页" subtitle:@"在「我的 → 设置」顶部和导航栏显示入口" tag:400 isOn:cfg.enableSettingsInjection];
         if (indexPath.row == 1) return [self switchCellTitle:@"双指长按唤出菜单" subtitle:@"任意界面双指长按 0.6 秒打开设置" tag:401 isOn:cfg.enableGestureTrigger];
         return [self switchCellTitle:@"显示屏幕边缘悬浮球" subtitle:@"可拖动并自动贴边的快捷入口" tag:402 isOn:cfg.showFloatingButton];
     }
 
-    // Section 6: Server
+    // Section 5: Server
     if (indexPath.section == BPPMenuSectionServer) {
         if (indexPath.row == 0) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
@@ -639,12 +613,11 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         return cell;
     }
 
-    // Section 7: Tools & Diagnostics
+    // Section 6: Tools & Diagnostics
     if (indexPath.row == 0) {
         NSUInteger totalHooks = bridge.hookedTargetSummary.count +
                                 [BPPPurifier sharedPurifier].hookedTargetSummary.count +
-                                [BPPDanmakuMerger sharedMerger].hookedTargetSummary.count +
-                                [BPPLiquidGlass sharedGlass].hookedTargetSummary.count;
+                                [BPPDanmakuMerger sharedMerger].hookedTargetSummary.count;
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.textLabel.text = @"运行状态与全模块 Hook 诊断";
         cell.detailTextLabel.text = [NSString stringWithFormat:@"已挂载 %lu 个 Hook · 播放器: %@",
@@ -695,9 +668,8 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         case 402: cfg.showFloatingButton = sw.isOn; break;
         // Debug
         case 500: cfg.enableDebugLog = sw.isOn; break;
-        // Liquid Glass
-        case 600: cfg.liquidGlassEnabled = sw.isOn; break;
-        case 601: cfg.liquidGlassNativeExperiment = sw.isOn; break;
+        // Downloader
+        case 600: cfg.showVideoDownloadButton = sw.isOn; break;
         default: break;
     }
 }
@@ -729,20 +701,15 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
         return;
     }
 
-    if (indexPath.section == BPPMenuSectionLiquidGlass && indexPath.row == 2) {
-        [self presentGlassStylePicker];
-        return;
-    }
-
     if (indexPath.section == BPPMenuSectionDownloader) {
-        if (indexPath.row == 0) {
+        if (indexPath.row == 1) {
             BSBPlayerBridge *b = [BSBPlayerBridge sharedBridge];
             if (b.currentBVID.length > 0) {
                 [self startVideoDownloadForBVID:b.currentBVID cid:b.currentCID];
             } else {
                 [self showAlertWithTitle:@"未检测到视频" message:@"请先点开任意视频播放，或使用下方「输入 BV 号或链接下载」。"];
             }
-        } else if (indexPath.row == 1) {
+        } else if (indexPath.row == 2) {
             [self presentManualDownloadInput];
         }
         return;
@@ -767,7 +734,7 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
             [self showAlertWithTitle:@"统计已重置" message:@"空降、净化与弹幕合并计数均已清零。"];
         } else if (indexPath.row == 3) {
             UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"恢复默认设置？"
-                                                                             message:@"将把空降策略、净化选项、弹幕合并与外观恢复为默认值。"
+                                                                             message:@"将把空降策略、净化选项、弹幕合并与下载设置恢复为默认值。"
                                                                       preferredStyle:UIAlertControllerStyleAlert];
             [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
             [confirm addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
@@ -952,21 +919,6 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     }];
 }
 
-- (void)presentGlassStylePicker {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"玻璃材质风格"
-                                                                   message:@"在 iOS 26+ 上切换 Regular / Clear 原生液态玻璃"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"标准玻璃 (Regular)" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [BSBConfig sharedConfig].liquidGlassStyle = 0;
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"通透玻璃 (Clear)" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [BSBConfig sharedConfig].liquidGlassStyle = 1;
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    BPPConfigurePopover(sheet, self.view);
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
 - (void)presentManualDownloadInput {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"输入 BV 号或视频链接"
                                                                    message:@"支持直接粘贴 B 站分享文案、链接或 BV1xxxxxxxxx"
@@ -1050,17 +1002,14 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
     BSBPlayerBridge *b = [BSBPlayerBridge sharedBridge];
     BPPPurifier *p = [BPPPurifier sharedPurifier];
     BPPDanmakuMerger *d = [BPPDanmakuMerger sharedMerger];
-    BPPLiquidGlass *g = [BPPLiquidGlass sharedGlass];
 
     NSString *info = [NSString stringWithFormat:
                       @"视频: %@ (CID: %@)\n"
                       @"播放器: %@ (%.1fs / %.1fs)\n"
-                      @"片段数: %lu · 本次合并弹幕: %ld\n"
-                      @"液态玻璃运行时: %@ (%@)\n\n"
+                      @"片段数: %lu · 本次合并弹幕: %ld\n\n"
                       @"[空降 Hooks (%lu)]\n%@\n\n"
                       @"[净化 Hooks (%lu)]\n%@\n\n"
-                      @"[弹幕 Hooks (%lu)]\n%@\n\n"
-                      @"[玻璃 Hooks (%lu)]\n%@",
+                      @"[弹幕 Hooks (%lu)]\n%@",
                       b.currentBVID ?: @"无",
                       b.currentCID ?: @"无",
                       b.activePlayerClassName ?: @"未激活",
@@ -1068,16 +1017,12 @@ typedef NS_ENUM(NSInteger, BPPMenuSection) {
                       b.lastKnownDuration,
                       (unsigned long)b.currentSegments.count,
                       (long)d.sessionMergedCount,
-                      [BPPLiquidGlass isNativeLiquidGlassRuntimeAvailable] ? @"iOS 26+ UIGlassEffect" : @"Material Blur",
-                      g.lastNativePatchStatus,
                       (unsigned long)b.hookedTargetSummary.count,
                       b.hookedTargetSummary.count ? [b.hookedTargetSummary componentsJoinedByString:@"\n"] : @"无",
                       (unsigned long)p.hookedTargetSummary.count,
                       p.hookedTargetSummary.count ? [p.hookedTargetSummary componentsJoinedByString:@"\n"] : @"无",
                       (unsigned long)d.hookedTargetSummary.count,
-                      d.hookedTargetSummary.count ? [d.hookedTargetSummary componentsJoinedByString:@"\n"] : @"动态待匹配",
-                      (unsigned long)g.hookedTargetSummary.count,
-                      g.hookedTargetSummary.count ? [g.hookedTargetSummary componentsJoinedByString:@"\n"] : @"无"];
+                      d.hookedTargetSummary.count ? [d.hookedTargetSummary componentsJoinedByString:@"\n"] : @"动态待匹配"];
     [self showAlertWithTitle:@"BiliPurePlus 运行诊断" message:info];
 }
 

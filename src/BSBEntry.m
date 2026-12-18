@@ -2,11 +2,27 @@
 #import <UIKit/UIKit.h>
 
 #import "BPPDanmakuMerger.h"
-#import "BPPLiquidGlass.h"
 #import "BPPPurifier.h"
+#import "BPPVideoDownloadOverlay.h"
 #import "BSBConfig.h"
 #import "BSBMenuEntry.h"
 #import "BSBPlayerBridge.h"
+
+/**
+ * If a previous version backed up dd_core_data.plist, cleanly restore it once.
+ */
+static void BPPRestoreLegacyGlassBackupIfNeeded(void) {
+    NSString *prefsDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Preferences"];
+    NSString *plistPath = [prefsDir stringByAppendingPathComponent:@"dd_core_data.plist"];
+    NSString *backupPath = [prefsDir stringByAppendingPathComponent:@"dd_core_data.bpp_backup.plist"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:backupPath]) {
+        NSData *backup = [NSData dataWithContentsOfFile:backupPath];
+        if (backup.length > 0 && [backup writeToFile:plistPath atomically:YES]) {
+            [fm removeItemAtPath:backupPath error:nil];
+        }
+    }
+}
 
 /**
  * BiliPurePlus.dylib constructor entry point.
@@ -14,17 +30,18 @@
  *   1. SponsorBlock (空降助手)
  *   2. Purifier (界面与广告净化)
  *   3. Danmaku Merger (弹幕合并)
- *   4. Liquid Glass (iOS 26+ 液态玻璃外观)
+ *   4. Video Downloader (视频页直接下载 MP4)
  */
 __attribute__((constructor))
 static void BPPPluginInitialize(void) {
     @autoreleasepool {
+        BPPRestoreLegacyGlassBackupIfNeeded();
         [BSBConfig sharedConfig];
 
-        // Install Liquid Glass earliest so Info.plist & dd_core_data patches apply before UI setup
-        [[BPPLiquidGlass sharedGlass] installHooks];
+        // Install zero-dependency runtime hooks immediately
         [[BPPPurifier sharedPurifier] installHooks];
         [[BSBPlayerBridge sharedBridge] installHooks];
+        [[BPPVideoDownloadOverlay sharedOverlay] installObservers];
 
         // Install menu triggers & dynamic danmaku hooks once classes are loaded
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification

@@ -1,4 +1,5 @@
 #import "BSBMenuEntry.h"
+#import "BPPVideoDownloadOverlay.h"
 #import "BSBConfig.h"
 #import "BSBSettingsViewController.h"
 #import "BSBToastHUD.h"
@@ -29,11 +30,15 @@ static void BSB_UIViewController_viewDidAppear(id self, SEL _cmd, BOOL animated)
         orig(self, _cmd, animated);
     }
 
-    if (![BSBConfig sharedConfig].enableSettingsInjection) return;
     if (![self isKindOfClass:[UIViewController class]]) return;
-
     UIViewController *vc = (UIViewController *)self;
-    [[BSBMenuEntry sharedEntry] tryInjectSettingsEntryIntoViewController:vc];
+
+    if ([BSBConfig sharedConfig].enableSettingsInjection) {
+        [[BSBMenuEntry sharedEntry] tryInjectSettingsEntryIntoViewController:vc];
+    }
+    if ([BSBConfig sharedConfig].showVideoDownloadButton) {
+        [[BPPVideoDownloadOverlay sharedOverlay] attachToVideoViewControllerIfEligible:vc];
+    }
 }
 
 #pragma mark - BSBMenuEntry Implementation

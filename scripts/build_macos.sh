@@ -45,8 +45,8 @@ echo "==> Compiling BiliPurePlus.dylib (arm64, iOS ${MIN_IOS}+, zero external de
     "${ROOT_DIR}/src/BSBToastHUD.m" \
     "${ROOT_DIR}/src/BPPPurifier.m" \
     "${ROOT_DIR}/src/BPPDanmakuMerger.m" \
-    "${ROOT_DIR}/src/BPPLiquidGlass.m" \
     "${ROOT_DIR}/src/BPPVideoDownloader.m" \
+    "${ROOT_DIR}/src/BPPVideoDownloadOverlay.m" \
     "${ROOT_DIR}/src/BSBPlayerBridge.m" \
     "${ROOT_DIR}/src/BSBSettingsViewController.m" \
     "${ROOT_DIR}/src/BSBMenuEntry.m" \

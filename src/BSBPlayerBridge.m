@@ -1,5 +1,6 @@
 #import "BSBPlayerBridge.h"
 #import "BPPDanmakuMerger.h"
+#import "BPPVideoDownloadOverlay.h"
 #import "BSBAPIClient.h"
 #import "BSBBvidConverter.h"
 #import "BSBConfig.h"
@@ -411,6 +412,10 @@ static void BSB_AVPlayer_replaceItem(id self, SEL _cmd, AVPlayerItem *item) {
         self.cachedProgressView = nil;
         [self inspectPlayerForVideoID:player];
         [self startPollingIfNeeded];
+        [[BPPVideoDownloadOverlay sharedOverlay] attachUsingActivePlayer:player];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [[BPPVideoDownloadOverlay sharedOverlay] attachUsingActivePlayer:self.activePlayer];
+        });
     });
 }
 
